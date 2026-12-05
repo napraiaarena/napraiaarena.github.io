@@ -2005,12 +2005,25 @@ async function bootSite() {
   if (!F) { S.mode = 'nodb'; S.noRuntime = true; render(); return; }
   S.fb = F; S.db = fbDb(F);
   S.loadTimer = setTimeout(() => { if (!S.loaded) { S.note = 'Não foi possível carregar os dados agora. Verifique a conexão; a página continua tentando.'; render(); } }, 12000);
-  F.onAuthStateChanged(F.auth, u => {
-    if (u && u.uid !== ADMIN_UID) { F.signOut(F.auth).catch(() => { /* já saiu */ }); return; }
+  F.onAuthStateChanged(F.auth, async u => {
+    if (u && !(await adminUid(u.uid))) { F.signOut(F.auth).catch(() => { /* já saiu */ }); return; }
     const was = S.mode;
     S.mode = u ? 'owner' : 'viewer'; S.auth = u ? { user: u.email || 'organizador' } : null; S.authLoaded = true;
     if (was !== S.mode) { if (S.mode === 'owner') { UI.preview = false; UI.full = false; } render(); }
   });
+}
+/* Organizadores: o dono (ADMIN_UID) e quem tiver um documento admins/<UID> no Firestore. */
+const ADM_OK = {};
+async function adminUid(uid) {
+  if (!uid) return false;
+  if (uid === ADMIN_UID) return true;
+  if (uid in ADM_OK) return ADM_OK[uid];
+  const F = S.fb; if (!F) return false;
+  for (let i = 0; i < 3; i++) {
+    try { const snap = await F.getDoc(F.doc(F.db, 'admins/' + uid)); ADM_OK[uid] = !!snap.exists(); return ADM_OK[uid]; }
+    catch (e) { const c = String(e && e.code || ''); if (/permission/.test(c)) { ADM_OK[uid] = false; return false; } await sleep(800); }
+  }
+  return false;
 }
 /* Assinaturas do site: o organizador acompanha tudo; o público só o que está publicado,
    e dentro de um campeonato recebe só as mudanças dele (economiza a cota grátis). */
@@ -3348,9 +3361,10 @@ function loginSiteGo(form) {
   if (!F || LOGIN.busy) return;
   if (!em || !pw) { e.textContent = 'Preencha e-mail e senha.'; return; }
   LOGIN.busy = true; e.textContent = '';
-  F.signInWithEmailAndPassword(F.auth, em, pw).then(cred => {
+  F.signInWithEmailAndPassword(F.auth, em, pw).then(async cred => {
+    const ok = !!(cred && cred.user) && await adminUid(cred.user.uid);
     LOGIN.busy = false;
-    if (!cred || !cred.user || cred.user.uid !== ADMIN_UID) { F.signOut(F.auth).catch(() => { /* já saiu */ }); const el = $('#lg_e'); if (el) el.textContent = 'Este usuário não é o organizador.'; return; }
+    if (!ok) { F.signOut(F.auth).catch(() => { /* já saiu */ }); const el = $('#lg_e'); if (el) el.textContent = 'Este usuário não é o organizador.'; return; }
     UI.preview = false; UI.full = false; closeAllModals(); render(); toast('Área do organizador liberada', 'ok');
   }).catch(err => { LOGIN.busy = false; const el = $('#lg_e'); if (el) el.textContent = authMsg(err); });
 }
