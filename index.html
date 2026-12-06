@@ -485,6 +485,11 @@ button.mode{cursor:pointer}
 .inv-list{display:grid;gap:2px;padding:12px;border-radius:14px;background:var(--sf2);border:1px solid var(--line)}
 .inv-list h4{font-size:14px;margin-bottom:4px}
 @media print{.ab,.tabs,.bn,.btn{display:none!important}body{background:#fff}}
+.cal-li{flex-wrap:wrap;gap:8px 10px}
+.cal-li .nm{flex:1 1 150px}
+.cal-li input[type=date]{width:auto;flex:1 1 150px;max-width:180px;min-height:42px;padding:8px 10px}
+.cal-li input[type=time]{width:auto;flex:0 1 110px;min-height:42px;padding:8px 10px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -705,9 +710,11 @@ function defaultCfg() {
     tb: { preset: 'cbv', list: clone(TB_PRESETS.cbv.list) },
     woAvg: false, retLoss: true, useRank: false, order: 'fase',
     live: { tto: true },
-    sched: { courts: 2, start: '08:00', dur: 40, rest: true }
+    sched: { courts: 2, start: '08:00', dur: 40, rest: true },
+    multi: false, every: 7, per: 1
   };
 }
+const EVERY = [1, 2, 3, 7, 14, 15, 21, 28, 30];
 function pickScore(s) { return { w20: s.w20, w21: s.w21, l12: s.l12, l02: s.l02, wo: s.wo }; }
 function normCfg(c) {
   const d = defaultCfg(); c = c && typeof c === 'object' ? c : {};
@@ -736,6 +743,7 @@ function normCfg(c) {
   o.live = { tto: !(c.live && c.live.tto === false) };
   const s = c.sched || {};
   o.sched = { courts: clampInt(s.courts, 1, 40, 2), start: parseHM(s.start) === null ? '08:00' : String(s.start), dur: clampInt(s.dur, 5, 300, 40), rest: s.rest !== false };
+  o.multi = !!c.multi; o.every = EVERY.includes(Number(c.every)) ? Number(c.every) : 7; o.per = clampInt(c.per, 1, 6, 1);
   return o;
 }
 function normSlot(s) {
@@ -792,7 +800,8 @@ function normT(raw) {
     spons: Array.isArray(r.spons) ? r.spons.slice(0, 24).map(normSponsor).filter(s => s.name || s.logo || s.img) : [],
     bkn: clampInt(r.bkn, 0, 1e9, 0), bkAt: Number(r.bkAt) || 0, rev: clampInt(r.rev, 0, 1e12, 0),
     createdAt: Number(r.createdAt) || Date.now(), updatedAt: Number(r.updatedAt) || 0, sample: !!r.sample, pub: !r.sample && r.pub !== false,
-    rules: { text: str(r.rules && r.rules.text, 20000), official: !(r.rules && r.rules.official === false) }
+    rules: { text: str(r.rules && r.rules.text, 20000), official: !(r.rules && r.rules.official === false) },
+    cal: normCal(r.cal)
   };
   const seen = new Set();
   (Array.isArray(r.teams) ? r.teams.slice(0, 256) : []).forEach(x => { const tm = normTeam(x); if (seen.has(tm.id)) tm.id = newId('d'); seen.add(tm.id); t.teams.push(tm); });
@@ -947,7 +956,7 @@ function applyGroups(t, groups, info) {
   for (let r = 0; r < maxR; r++) per.forEach((rounds, gi) => (rounds[r] || []).forEach((p, k) => t.matches.push(mkMatch({ ph: 'G', g: t.groups[gi].id, rd: r + 1, pos: k, a: { t: p[0] }, b: { t: p[1] } }))));
   t.stage = 'groups'; t.ko = null;
   t.draw = { method: info && info.method || 'random', at: Date.now(), seq: (info && info.seq || []).map(x => ({ id: x.id, g: x.g || 0, s: 0 })) };
-  numberMatches(t);
+  afterStructure(t);
 }
 function applyRR(t, ids) {
   const order = ids || (t.cfg.rr.shuffle ? shuffle(t.teams.map(x => x.id)) : t.teams.map(x => x.id));
@@ -955,14 +964,14 @@ function applyRR(t, ids) {
   roundRobin(order, t.cfg.rr.legs).forEach((rd, r) => rd.forEach((p, k) => t.matches.push(mkMatch({ ph: 'RR', rd: r + 1, pos: k, a: { t: p[0] }, b: { t: p[1] } }))));
   t.stage = 'rr'; t.ko = null;
   t.draw = { method: t.cfg.rr.shuffle ? 'random' : 'list', at: Date.now(), seq: order.map(id => ({ id, g: 0, s: 0 })) };
-  numberMatches(t);
+  afterStructure(t);
 }
 function applyBracket(t, slots, info) {
   t.groups = [];
   t.matches = t.cfg.fmt === 'de' ? makeDE(slots, t.cfg.de.reset) : makeSE(slots, t.cfg.se.third);
   t.stage = 'ko'; t.ko = { mode: 'draw', at: Date.now(), sig: '' };
   t.draw = { method: info && info.method || 'random', at: Date.now(), seq: (info && info.seq || []).map(x => ({ id: x.id, g: 0, s: x.s || 0 })) };
-  numberMatches(t);
+  afterStructure(t);
 }
 const MAX_TEAMS = 128, MAX_MATCHES = 600;
 function planInfo(t) {
@@ -1108,11 +1117,14 @@ function playOrder(t) {
   const br = { W: 0, L: 1, P3: 2, GF: 3, GF2: 4 };
   const koRank = new Map();
   if (chave) koChaveOrder(t, t.matches.filter(m => m.ph === 'K')).forEach((m, i) => koRank.set(m.id, i));
-  const key = m => {
+  const multi = !!(t.cfg && t.cfg.multi);
+  const day = m => { if (!multi) return 0; const c = t.cal && t.cal[stageKey(t, m)]; const n = c && c.d ? dayNum(c.d) : NaN; return Number.isFinite(n) ? n : 1e9; };
+  const key0 = m => {
     if (m.ph === 'K') return chave ? [1, koRank.has(m.id) ? koRank.get(m.id) : 1e6, 0, 0, 0] : [1, m.dp * 10 + (m.br === 'P3' ? -1 : 0), br[m.br] || 0, m.rd, m.pos];
     const g = gi.has(m.g) ? gi.get(m.g) : 0;
     return chave && m.ph === 'G' ? [0, g, m.rd, m.pos, 0] : [0, m.rd, g, m.pos, 0];
   };
+  const key = m => [day(m)].concat(key0(m));
   return t.matches.slice().sort((x, y) => { const a = key(x), b = key(y); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; });
 }
 function setOrder(t, order) { t.cfg.order = order === 'chave' ? 'chave' : 'fase'; numberMatches(t); }
@@ -1293,7 +1305,7 @@ function generateKO(t, mode, R) {
   const res = koSlotsFromGroups(t, mode, R); if (!res) return null;
   t.matches = t.matches.filter(m => m.ph !== 'K').concat(makeSE(res.slots, t.cfg.g.third));
   t.stage = 'ko'; t.ko = { mode, at: Date.now(), sig: koSig(t, R) };
-  numberMatches(t);
+  afterStructure(t);
   return res;
 }
 function removeKO(t) { t.matches = t.matches.filter(m => m.ph !== 'K'); t.stage = 'groups'; t.ko = null; numberMatches(t); }
@@ -1384,30 +1396,112 @@ function autoSchedule(t, opt) {
   const R = resolver(t);
   const courts = clampInt(opt.courts, 1, 40, 2), dur = clampInt(opt.dur, 5, 300, 40), start = parseHM(opt.start);
   if (start === null) return -1;
-  const rest = opt.rest !== false, chave = t.cfg.order === 'chave';
+  const rest = opt.rest !== false, chave = t.cfg.order === 'chave', multi = !!t.cfg.multi;
   const gi = new Map((t.groups || []).map((g, i) => [g.id, i]));
-  const used = [], slotT = [], floor = {}; const ms = new Map(); let count = 0;
-  const busy = (s, tm) => !!(slotT[s] && tm.some(x => slotT[s].has(x)));
-  const freeCourt = (s, pc) => { const u = used[s]; if (pc) return u && u.has(pc) ? 0 : pc; for (let c = 1; c <= courts; c++) if (!u || !u.has(c)) return c; return 0; };
-  const deps = m => {
+  const order = playOrder(t);
+  /* Em vários dias, cada data tem sua própria grade, começando no horário da rodada (ou no horário geral). */
+  const calOf = m => (multi && t.cal && t.cal[stageKey(t, m)]) || null;
+  const dateOf = m => { const c = calOf(m); return c && c.d ? c.d : ''; };
+  const hOf = m => { const c = calOf(m); return c ? parseHM(c.h) : null; };
+  const B = new Map();
+  order.forEach(m => { const d = dateOf(m); const h = hOf(m); if (!B.has(d)) B.set(d, { used: [], slotT: [], floor: {}, start: null }); const b = B.get(d); if (h !== null && (b.start === null || h < b.start)) b.start = h; });
+  B.forEach(b => { if (b.start === null) b.start = start; });
+  const ms = new Map(); let count = 0;
+  const busy = (b, s, tm) => !!(b.slotT[s] && tm.some(x => b.slotT[s].has(x)));
+  const freeCourt = (b, s, pc) => { const u = b.used[s]; if (pc) return u && u.has(pc) ? 0 : pc; for (let c = 1; c <= courts; c++) if (!u || !u.has(c)) return c; return 0; };
+  const deps = (m, b) => {
     const out = []; const seen = new Set();
-    const walk = x => { for (const s of [x.a, x.b]) { const id = s && (s.w || s.l); if (!id || seen.has(id)) continue; seen.add(id); const src = R.byId.get(id); if (!src) continue; if (ms.has(id)) out.push(ms.get(id)); else if (R.isBye(src)) walk(src); } };
+    const walk = x => { for (const s of [x.a, x.b]) { const id = s && (s.w || s.l); if (!id || seen.has(id)) continue; seen.add(id); const src = R.byId.get(id); if (!src) continue; if (ms.has(id)) { const q = ms.get(id); if (q.b === b) out.push(q.s); } else if (R.isBye(src)) walk(src); } };
     walk(m); return out;
   };
-  for (const m of playOrder(t)) {
+  for (const m of order) {
     const st = R.state(m);
     if (st === 'bye' || st === 'done' || st === 'void') continue;
+    const b = B.get(dateOf(m)); const h = hOf(m);
+    const minS = h !== null ? Math.max(0, Math.ceil((h - b.start) / dur)) : 0;
     const fk = chave && m.ph === 'G' ? 'g' + m.g : '*';
     const pc = chave && m.ph === 'G' && gi.has(m.g) ? (gi.get(m.g) % courts) + 1 : 0;
-    const d = deps(m); let s = Math.max(floor[fk] || 0, d.length ? Math.max.apply(null, d) + 1 : 0);
+    const d = deps(m, b); let s = Math.max(minS, b.floor[fk] || 0, d.length ? Math.max.apply(null, d) + 1 : 0);
     const p = R.part(m); const tm = [p[0], p[1]].filter(x => x && x !== BYE);
     let c = 0;
-    for (; ; s++) { if (busy(s, tm)) continue; c = freeCourt(s, pc); if (c) break; }
-    if (rest && s > 0 && busy(s - 1, tm)) { const c2 = busy(s + 1, tm) ? 0 : freeCourt(s + 1, pc); if (c2) { s += 1; c = c2; } }
-    (used[s] = used[s] || new Set()).add(c); if (!slotT[s]) slotT[s] = new Set(); tm.forEach(x => slotT[s].add(x));
-    floor[fk] = s; ms.set(m.id, s); m.court = String(c); m.time = fmtHM(start + s * dur); count++;
+    for (; ; s++) { if (busy(b, s, tm)) continue; c = freeCourt(b, s, pc); if (c) break; }
+    if (rest && s > 0 && busy(b, s - 1, tm)) { const c2 = busy(b, s + 1, tm) ? 0 : freeCourt(b, s + 1, pc); if (c2) { s += 1; c = c2; } }
+    (b.used[s] = b.used[s] || new Set()).add(c); if (!b.slotT[s]) b.slotT[s] = new Set(); tm.forEach(x => b.slotT[s].add(x));
+    b.floor[fk] = s; ms.set(m.id, { b, s }); m.court = String(c); m.time = fmtHM(b.start + s * dur); count++;
   }
   return count;
+}
+
+/* ---------- Vários dias: rodadas com data ---------- */
+/* Cada rodada (R1, R2…) e cada fase do mata-mata (K1, K2…) pode ter sua data e seu horário de início. */
+const WD = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+function dayNum(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5) : NaN; }
+function isoOfDay(n) { const d = new Date(n * 864e5); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); }
+function addDays(iso, n) { const d = dayNum(iso); return Number.isFinite(d) ? isoOfDay(d + n) : ''; }
+function weekday(iso) { const d = dayNum(iso); return Number.isFinite(d) ? WD[((d + 4) % 7 + 7) % 7] : ''; }
+function dateShort(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : ''; }
+function dateDay(iso) { return iso ? weekday(iso) + ', ' + dateShort(iso) : ''; }
+function normCal(c) {
+  const o = {}; if (!c || typeof c !== 'object' || Array.isArray(c)) return o;
+  Object.keys(c).slice(0, 300).forEach(k => {
+    if (!/^[RK]\d{1,3}$/.test(k)) return; const x = c[k] && typeof c[k] === 'object' ? c[k] : {};
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(x.d || '')) && Number.isFinite(dayNum(x.d)) && isoOfDay(dayNum(x.d)) === String(x.d) ? String(x.d) : '';
+    const hm = parseHM(x.h); const h = hm === null ? '' : String(Math.floor(hm / 60)).padStart(2, '0') + ':' + String(hm % 60).padStart(2, '0');
+    if (d || h) o[k] = { d, h };
+  });
+  return o;
+}
+function stageKey(t, m) { return m.ph === 'K' ? 'K' + (t.cfg.fmt === 'de' ? m.dp : m.rd) : 'R' + m.rd; }
+function rrRounds(n, legs) { return n < 2 ? 0 : (n % 2 ? n : n - 1) * (legs || 1); }
+function stageList(t) {
+  const c = t.cfg; const out = [];
+  const third = c.fmt === 'groups' ? c.g.third : c.fmt === 'se' ? c.se.third : false;
+  const koName = (rd, P) => { const n = P >> (rd - 1); return n <= 2 ? (third && P >= 4 ? 'Final e 3º lugar' : 'Final') : n === 4 ? 'Semifinais' : roundName(n); };
+  const planKO = P => { const Rn = Math.round(Math.log2(P)); for (let r = 1; r <= Rn; r++) out.push({ k: 'K' + r, label: koName(r, P), n: (P >> r) + (r === Rn && third && P >= 4 ? 1 : 0), plan: true }); };
+  if (t.matches.length) {
+    const R = resolver(t); const cnt = new Map();
+    t.matches.forEach(m => { if (R.state(m) === 'bye') return; const k = stageKey(t, m); cnt.set(k, (cnt.get(k) || 0) + 1); });
+    const keys = Array.from(cnt.keys()).sort((a, b) => (a[0] === b[0] ? 0 : a[0] === 'R' ? -1 : 1) || (+a.slice(1)) - (+b.slice(1)));
+    const P = Math.pow(2, koRounds(t));
+    keys.forEach(k => {
+      let label;
+      if (k[0] === 'R') label = k.slice(1) + 'ª rodada';
+      else if (c.fmt === 'de') { const ms = t.matches.filter(m => m.ph === 'K' && 'K' + m.dp === k); label = ms.every(m => m.br === 'GF') ? 'Grande final' : ms.every(m => m.br === 'GF2') ? 'Final extra' : 'Chave · ' + k.slice(1) + 'ª etapa'; }
+      else label = koName(+k.slice(1), P);
+      out.push({ k, label, n: cnt.get(k) });
+    });
+    if (c.fmt === 'groups' && !t.matches.some(m => m.ph === 'K')) { const pl = planInfo(t); if (pl.ok && pl.P >= 2) planKO(pl.P); }
+    return out;
+  }
+  const pl = planInfo(t); if (!pl.ok) return out;
+  if (c.fmt === 'groups') {
+    const rounds = Math.max.apply(null, pl.groups.map(n => rrRounds(n, 1)));
+    for (let r = 1; r <= rounds; r++) out.push({ k: 'R' + r, label: r + 'ª rodada', n: pl.groups.reduce((a, n) => a + (r <= rrRounds(n, 1) ? Math.floor(n / 2) : 0), 0), plan: true });
+    if (pl.P >= 2) planKO(pl.P);
+  } else if (c.fmt === 'rr') { const n = rrRounds(pl.N, c.rr.legs); for (let r = 1; r <= n; r++) out.push({ k: 'R' + r, label: r + 'ª rodada', n: Math.floor(pl.N / 2), plan: true }); }
+  else if (c.fmt === 'se') planKO(pl.P);
+  return out;
+}
+/* Preenche as datas a partir da data do campeonato: N rodadas por dia, um dia de jogos a cada X dias. */
+function autoCal(t, force) {
+  const list = stageList(t); const base = Number.isFinite(dayNum(t.date)) ? t.date : todayISO();
+  const per = t.cfg.per || 1, every = t.cfg.every || 7; let changed = 0;
+  if (!t.cal) t.cal = {};
+  list.forEach((st, i) => { const cur = t.cal[st.k]; if (!force && cur && cur.d) return; t.cal[st.k] = { d: addDays(base, Math.floor(i / per) * every), h: cur && cur.h || '' }; changed++; });
+  return changed;
+}
+function afterStructure(t) { numberMatches(t); if (t.cfg.multi && autoCal(t, false)) numberMatches(t); }
+function matchDate(t, m) { if (!t.cfg.multi) return t.date || ''; const c = t.cal && t.cal[stageKey(t, m)]; return c && c.d ? c.d : ''; }
+function calDates(t) { const s = new Set(); stageList(t).forEach(x => { const c = t.cal && t.cal[x.k]; if (c && c.d) s.add(c.d); }); return Array.from(s).sort(); }
+function dateSpan(t) {
+  if (!t.cfg.multi) return t.date ? dateBR(t.date) : '';
+  const ds = calDates(t); if (!ds.length) return t.date ? dateBR(t.date) : '';
+  if (ds.length === 1) return dateBR(ds[0]);
+  const a = ds[0], b = ds[ds.length - 1];
+  return (a.slice(0, 4) === b.slice(0, 4) ? dateShort(a) : dateBR(a)) + ' a ' + dateBR(b);
+}
+function calLines(t) {
+  return stageList(t).map(st => { const c = t.cal && t.cal[st.k]; return c && c.d ? st.label.charAt(0).toUpperCase() + st.label.slice(1) + ': ' + dateDay(c.d) + (c.h ? ', a partir das ' + c.h : '') : ''; }).filter(Boolean);
 }
 
 /* ---------- Placar ao vivo (súmula) ---------- */
@@ -1485,7 +1579,7 @@ function setsText(o) {
 function waText(t, kind) {
   const R = resolver(t); const tm = teamMap(t); const nm = id => waClean(teamName(t, id, tm)); const L = [];
   L.push('🏐 *' + waClean(t.name) + '*' + (t.cat ? ' · ' + waClean(t.cat) : ''));
-  const meta = [t.place ? '📍 ' + waClean(t.place) : '', t.date ? '📅 ' + dateBR(t.date) : ''].filter(Boolean).join('  ');
+  const meta = [t.place ? '📍 ' + waClean(t.place) : '', dateSpan(t) ? '📅 ' + dateSpan(t) : ''].filter(Boolean).join('  ');
   if (meta) L.push(meta);
   L.push('');
   const resLine = m => { const o = R.outcome(m); const p = R.part(m); const wA = o.w === 'a'; const one = normFmt(o.f).sets === 1 && o.kind === 'normal' && o.fs.length === 1; return '✅ J' + m.n + ' · ' + (wA ? '*' + nm(p[0]) + '*' : nm(p[0])) + ' ' + (one ? o.fs[0][0] + '×' + o.fs[0][1] : o.sa + '×' + o.sb) + ' ' + (wA ? nm(p[1]) : '*' + nm(p[1]) + '*') + (one ? '' : ' (' + setsText(o) + ')'); };
@@ -1521,7 +1615,7 @@ function waText(t, kind) {
     L.push('⏳ *PRÓXIMOS JOGOS*');
     const next = playOrder(t).filter(m => { const s = R.state(m); return s === 'ready' || s === 'wait'; }).slice(0, 20);
     if (!next.length) L.push('Nenhum jogo pendente.');
-    next.forEach(m => { const p = R.part(m); const when = [m.time, m.court ? 'Quadra ' + m.court : ''].filter(Boolean).join(' · '); L.push('▫️ J' + m.n + (when ? ' · ' + when : '') + ' · ' + phaseLabel(t, m)); L.push('   ' + nm(p[0]) + ' x ' + nm(p[1])); });
+    next.forEach(m => { const p = R.part(m); const when = [t.cfg.multi ? dateDay(matchDate(t, m)) : '', m.time, m.court ? 'Quadra ' + m.court : ''].filter(Boolean).join(' · '); L.push('▫️ J' + m.n + (when ? ' · ' + when : '') + ' · ' + phaseLabel(t, m)); L.push('   ' + nm(p[0]) + ' x ' + nm(p[1])); });
   } else if (kind === 'chave') {
     L.push('🧩 *CHAVEAMENTO*');
     const ko = playOrder(t).filter(m => m.ph === 'K' && R.state(m) !== 'bye' && R.state(m) !== 'void');
@@ -1535,11 +1629,11 @@ function csvCell(v) { const s = String(v == null ? '' : v); return /[;"\n\r]/.te
 function csvJoin(rows) { return '﻿' + rows.map(r => r.map(csvCell).join(';')).join('\r\n'); }
 function csvResults(t) {
   const R = resolver(t); const tm = teamMap(t);
-  const rows = [['Jogo', 'Fase', 'Dupla A', 'Dupla B', 'Sets A', 'Sets B', 'Parciais', 'Vencedor', 'Tipo', 'Quadra', 'Horário', 'Situação']];
+  const rows = [['Jogo', 'Fase', 'Dupla A', 'Dupla B', 'Sets A', 'Sets B', 'Parciais', 'Vencedor', 'Tipo', 'Data', 'Quadra', 'Horário', 'Situação']];
   playOrder(t).forEach(m => {
     const st = R.state(m); if (st === 'bye' || st === 'void') return;
     const p = R.part(m); const o = st === 'done' ? R.outcome(m) : null;
-    rows.push([m.n, phaseLabel(t, m), teamName(t, p[0], tm), teamName(t, p[1], tm), o ? o.sa : '', o ? o.sb : '', o ? setsText(o) : '', o ? teamName(t, o.w === 'a' ? p[0] : p[1], tm) : '', o ? ({ normal: 'Normal', wo: 'W.O.', ret: 'Abandono' })[o.kind] : '', m.court, m.time, st === 'done' ? 'Encerrado' : st === 'ready' ? 'A jogar' : 'Aguardando']);
+    rows.push([m.n, phaseLabel(t, m), teamName(t, p[0], tm), teamName(t, p[1], tm), o ? o.sa : '', o ? o.sb : '', o ? setsText(o) : '', o ? teamName(t, o.w === 'a' ? p[0] : p[1], tm) : '', o ? ({ normal: 'Normal', wo: 'W.O.', ret: 'Abandono' })[o.kind] : '', dateBR(matchDate(t, m)), m.court, m.time, st === 'done' ? 'Encerrado' : st === 'ready' ? 'A jogar' : 'Aguardando']);
   });
   return csvJoin(rows);
 }
@@ -1591,17 +1685,24 @@ function phaseFormats(t) {
   if (c.fmt === 'de') { out.push(['Chave e repescagem', c.ko]); out.push(['Grande final', c.fin]); }
   return out;
 }
-function rulesTemplate(t) {
-  const c = t.cfg; const L = [];
-  const pf = phaseFormats(t); const eq = (a, b) => JSON.stringify(normFmt(a)) === JSON.stringify(normFmt(b)); const same = pf.every(x => eq(x[1], pf[0][1]));
+function fmtSentences(t) {
+  const out = []; const pf = phaseFormats(t); if (!pf.length) return out;
+  const eq = (a, b) => JSON.stringify(normFmt(a)) === JSON.stringify(normFmt(b)); const same = pf.every(x => eq(x[1], pf[0][1]));
   const last = pf[pf.length - 1]; const rest = pf.slice(0, -1);
-  L.push('🔸 Sistema de disputa');
-  if (same) L.push('• Todas as partidas em ' + fmtLong(pf[0][1]) + '.');
-  else if (rest.length && rest.every(x => eq(x[1], rest[0][1]))) { L.push('• Todas as partidas, exceto a ' + last[0].toLowerCase() + ', em ' + fmtLong(rest[0][1]) + '.'); L.push('• ' + last[0] + ' em ' + fmtLong(last[1]) + '.'); }
+  if (same) out.push('Todas as partidas em ' + fmtLong(pf[0][1]) + '.');
+  else if (rest.length && rest.every(x => eq(x[1], rest[0][1]))) { out.push('Todas as partidas, exceto a ' + last[0].toLowerCase() + ', em ' + fmtLong(rest[0][1]) + '.'); out.push(last[0] + ' em ' + fmtLong(last[1]) + '.'); }
   else {
     const groups = new Map(); pf.forEach(x => { const k = fmtKey(x[1]) === 'custom' ? JSON.stringify(normFmt(x[1])) : fmtKey(x[1]); if (!groups.has(k)) groups.set(k, { f: x[1], names: [] }); groups.get(k).names.push(x[0].toLowerCase()); });
-    groups.forEach(gr => { const nm = gr.names.join(', ').replace(/, ([^,]*)$/, ' e $1'); L.push('• ' + nm.charAt(0).toUpperCase() + nm.slice(1) + ': ' + fmtLong(gr.f) + '.'); });
+    groups.forEach(gr => { const nm = gr.names.join(', ').replace(/, ([^,]*)$/, ' e $1'); out.push(nm.charAt(0).toUpperCase() + nm.slice(1) + ': ' + fmtLong(gr.f) + '.'); });
   }
+  return out;
+}
+function rulesTemplate(t) {
+  const c = t.cfg; const L = [];
+  const pf = phaseFormats(t);
+  L.push('🔸 Sistema de disputa');
+  fmtSentences(t).forEach(x => L.push('• ' + x));
+  if (c.multi) { const cl = calLines(t); L.push(cl.length ? '• Campeonato em vários dias, por rodadas:' : '• Campeonato em vários dias, por rodadas. As datas de cada rodada serão divulgadas aqui.'); cl.forEach(x => L.push('• ' + x + '.')); if (c.fmt === 'groups' || c.fmt === 'rr') L.push('• A classificação soma os resultados de todas as rodadas.'); }
   if (c.fmt === 'groups') {
     L.push('• ' + (c.g.n === 1 ? 'Grupo único' : c.g.n + ' grupos') + ': dentro de cada grupo, todas as duplas se enfrentam.');
     L.push(c.g.geral ? '• Avançam as ' + c.g.k + ' melhores duplas na classificação geral (somando todos os grupos).' : '• Classificam-se as ' + c.g.q + ' melhores de cada grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '') + '.');
@@ -1613,8 +1714,10 @@ function rulesTemplate(t) {
   }
   const targets = new Set(); pf.forEach(x => { const n = normFmt(x[1]); targets.add(n.pts); if (n.sets === 3) targets.add(n.tb); });
   L.push('', '🔸 Troca de lado e tempos');
-  Array.from(targets).sort((a, b) => b - a).forEach(tg => L.push('• Sets até ' + tg + ' pontos: troca de lado a cada ' + switchEvery(tg) + ' pontos somados.'));
-  L.push('• Cada dupla tem direito a 1 pedido de tempo por set.');
+  const allOne = pf.every(x => normFmt(x[1]).sets === 1); const tgl = Array.from(targets).sort((a, b) => b - a);
+  if (allOne && tgl.length === 1) L.push('• Troca de lado a cada ' + switchEvery(tgl[0]) + ' pontos somados.');
+  else tgl.forEach(tg => L.push('• Sets até ' + tg + ' pontos: troca de lado a cada ' + switchEvery(tg) + ' pontos somados.'));
+  L.push(allOne ? '• Cada dupla tem direito a 1 pedido de tempo por partida.' : '• Cada dupla tem direito a 1 pedido de tempo por set.');
   if (pf.some(x => normFmt(x[1]).sets === 3)) L.push('• Intervalo de 1 minuto entre os sets.');
   L.push('', '🔸 W.O.');
   L.push('• O não comparecimento no horário do jogo será considerado W.O. (derrota).');
@@ -2183,7 +2286,7 @@ function tcard(x) {
   const t = x.t; const ch = champion(t, x.R); const pct = x.p.total ? Math.round(100 * x.p.done / x.p.total) : 0;
   const st = stageLabel(t, x.R); const setup = t.stage === 'setup';
   const cov = x.live ? 'live' : x.fin ? 'fin' : setup ? 'setup' : '';
-  const meta = [t.date ? '<span>' + esc(dateBR(t.date)) + '</span>' : '', t.place ? '<span>' + esc(t.place) + '</span>' : '', t.cat ? '<span>' + esc(t.cat) + '</span>' : ''].filter(Boolean).join('');
+  const meta = [dateSpan(t) ? '<span>' + esc(dateSpan(t)) + '</span>' : '', t.place ? '<span>' + esc(t.place) + '</span>' : '', t.cat ? '<span>' + esc(t.cat) + '</span>' : ''].filter(Boolean).join('');
   return '<a class="tc" href="#' + esc(t.id) + '"><span class="tc-cov ' + cov + '">' + ic(x.fin ? 'trophy' : x.live ? 'ball' : setup ? 'users' : 'bracket') + '</span><div>' +
     '<div class="tc-foot" style="margin:0 0 6px">' + (canEdit() && !t.pub ? '<span class="chip">' + ic('lock') + 'Oculto</span>' : '') + (x.live ? '<span class="chip live"><span class="dot"></span>' + x.live + ' ao vivo</span>' : '') + '<span class="chip ' + (x.fin ? 'sun' : 'pri') + '">' + esc(st) + '</span>' + (t.sample ? '<span class="chip">Exemplo</span>' : '') + '</div>' +
     '<h3>' + esc(t.name) + '</h3>' + (meta ? '<div class="tc-meta">' + meta + '</div>' : '') +
@@ -2224,15 +2327,18 @@ function viewNew() {
   return '<section class="hero"><div class="wrap"><div class="th-nav"><a class="gl" href="#" data-act="home" aria-label="Voltar aos campeonatos">' + ic('back') + '</a></div><h1 style="margin-top:8px">Novo campeonato</h1><p>Leva um minuto. Dá para ajustar tudo depois.</p></div></section>' +
     '<div class="wrap lift"><form class="stack" data-sub="create" style="max-width:760px;padding-bottom:110px">' +
     '<div class="card stack"><header>' + ic('edit') + '<h3>Dados</h3></header><label class="fld"><span>Nome do campeonato</span><input name="name" required maxlength="80" placeholder="Ex.: Copa Verão de Vôlei de Praia" autocomplete="off"></label>' +
-    '<div class="grid2"><label class="fld"><span>Categoria</span><input name="cat" list="cats" maxlength="40" placeholder="Masculino, Feminino, Misto…"><datalist id="cats">' + CATS.map(c => '<option value="' + c + '">').join('') + '</datalist></label><label class="fld"><span>Data</span><input type="date" name="date" value="' + todayISO() + '"></label></div>' +
+    '<div class="grid2"><label class="fld"><span>Categoria</span><input name="cat" list="cats" maxlength="40" placeholder="Masculino, Feminino, Misto…"><datalist id="cats">' + CATS.map(c => '<option value="' + c + '">').join('') + '</datalist></label><label class="fld"><span id="nd_lbl">Data</span><input type="date" name="date" value="' + todayISO() + '"></label></div>' +
     '<label class="fld"><span>Local</span><input name="place" maxlength="80" placeholder="Ex.: Na Praia Arena" value="Na Praia Arena"></label>' +
     '<label class="sw"><input type="checkbox" name="pub" checked><span>Mostrar na página do público</span></label></div>' +
+    '<div class="card stack"><header>' + ic('cal') + '<h3>Dias</h3></header>' + [['0', 'Um dia só', 'Todos os jogos no mesmo dia.'], ['1', 'Vários dias, com rodadas', 'Cada rodada em uma data (ex.: uma por semana). A classificação soma todas as rodadas.']].map((x, i) => '<label class="opt' + (i === 0 ? ' on' : '') + '"><input class="vh" type="radio" name="multi" value="' + x[0] + '"' + (i === 0 ? ' checked' : '') + ' data-ch="newMulti"><span class="oi">' + ic('cal') + '</span><span><b>' + x[1] + '</b><br><span class="mut sm">' + x[2] + '</span></span></label>').join('') +
+    '<div class="grid2" id="nm_box" hidden><label class="fld"><span>Dias de jogos</span><select name="every">' + EVERY.map(v => '<option value="' + v + '"' + (v === 7 ? ' selected' : '') + '>' + EVERY_LABEL[v] + '</option>').join('') + '</select></label><label class="fld"><span>Rodadas por dia</span><select name="per">' + [1, 2, 3, 4, 5, 6].map(v => '<option value="' + v + '">' + v + (v === 1 ? ' rodada' : ' rodadas') + '</option>').join('') + '</select></label></div>' +
+    '<p class="mut sm" id="nm_hint" hidden>As datas de cada rodada são preenchidas sozinhas no sorteio, a partir da data acima. Dá para mudar cada uma em Ajustes → Dias e rodadas.</p></div>' +
     '<div class="card stack"><header>' + ic('bracket') + '<h3>Formato</h3></header>' + fmts.map((f, i) => '<label class="opt' + (i === 0 ? ' on' : '') + '"><input class="vh" type="radio" name="fmt" value="' + f[0] + '"' + (i === 0 ? ' checked' : '') + ' data-ch="optRadio"><span class="oi">' + ic(f[3]) + '</span><span><b>' + f[1] + '</b><br><span class="mut sm">' + f[2] + '</span></span></label>').join('') + '</div>' +
-    '<div class="card stack"><header>' + ic('ball') + '<h3>Regras</h3></header><label class="fld"><span>Formato das partidas</span><select name="mfmt" data-ch="newMfmt">' + fmtOptions('bo3') + '</select></label>' +
+    '<div class="card stack"><header>' + ic('ball') + '<h3>Regras</h3></header><label class="fld"><span>Formato das partidas</span><select name="mfmt" data-ch="newMfmt">' + fmtOptions('s21') + '</select></label>' +
     '<label class="fld"><span>Formato da final</span><select name="ffmt"><option value="same">Igual às outras partidas</option>' + FMT_PRESETS.map(p => '<option value="' + p.k + '">' + esc(p.label) + '</option>').join('') + '</select></label>' +
     '<label class="fld"><span>Pontuação na tabela</span><select name="score">' + Object.keys(SCORING_PRESETS).map(k => '<option value="' + k + '">' + esc(SCORING_PRESETS[k].label) + '</option>').join('') + '</select></label>' +
     '<label class="fld"><span>Critérios de desempate</span><select name="tb">' + Object.keys(TB_PRESETS).map(k => '<option value="' + k + '">' + esc(TB_PRESETS[k].label) + '</option>').join('') + '</select></label>' +
-    '<p class="note" id="nf_one" hidden>' + ic('info') + '<span>Set único: na tabela, vitória e derrota valem sempre a mesma pontuação, e critérios de sets (sets average, saldo de sets) não entram no desempate.</span></p>' +
+    '<p class="note" id="nf_one">' + ic('info') + '<span>Set único: na tabela, vitória e derrota valem sempre a mesma pontuação, e critérios de sets (sets average, saldo de sets) não entram no desempate.</span></p>' +
     '<p class="mut sm">Você pode mudar o formato de cada fase (mata-mata, semifinais e final), a pontuação e os desempates depois, em Ajustes.</p></div>' +
     '<button class="btn sun big wide" type="submit">' + ic('check') + 'Criar campeonato</button></form></div>';
 }
@@ -2268,7 +2374,8 @@ function heroHTML(t, R, compact) {
   h += '<h1>' + esc(t.name) + '</h1>';
   const meta = [];
   if (t.cat) meta.push('<span>' + ic('users') + esc(t.cat) + '</span>');
-  if (t.date) meta.push('<span>' + ic('cal') + esc(dateBR(t.date)) + '</span>');
+  if (dateSpan(t)) meta.push('<span>' + ic('cal') + esc(dateSpan(t)) + (t.cfg.multi ? ' · ' + stageList(t).length + ' etapas' : '') + '</span>');
+  else if (t.cfg.multi) meta.push('<span>' + ic('cal') + 'Vários dias</span>');
   if (t.place) meta.push('<span>' + ic('pin') + esc(t.place) + '</span>');
   if (!compact) meta.push('<span>' + ic('bracket') + esc(FMT_SHORT[t.cfg.fmt]) + ' · ' + esc(fmtShort(t.cfg.fmt === 'se' || t.cfg.fmt === 'de' ? t.cfg.ko : t.cfg.match)) + '</span>');
   if (meta.length) h += '<div class="th-meta">' + meta.join('') + '</div>';
@@ -2280,7 +2387,7 @@ function heroHTML(t, R, compact) {
       st.push('<div><b>' + p.done + '<small>/' + p.total + '</small></b><span>jogos</span></div>');
       const nx = nextMatch(t, R);
       if (lc) st.push('<div class="lvx"><b>' + lc + '</b><span>ao vivo agora</span></div>');
-      else if (nx && nx.n) st.push('<div><b>J' + nx.n + '</b><span>' + (nx.time ? esc(nx.time) + (nx.court ? ' · Q' + esc(nx.court) : '') : 'próximo jogo') + '</span></div>');
+      else if (nx && nx.n) { const nd = t.cfg.multi ? dateShort(matchDate(t, nx)) : ''; st.push('<div><b>J' + nx.n + '</b><span>' + (nx.time || nd ? esc([nd, nx.time].filter(Boolean).join(' · ')) + (nx.court ? ' · Q' + esc(nx.court) : '') : 'próximo jogo') + '</span></div>'); }
       else st.push('<div><b>' + pct + '%</b><span>concluído</span></div>');
     }
     h += '<div class="th-stats">' + st.join('') + '</div>' + (p.total ? '<div class="th-bar" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" aria-label="Jogos concluídos"><i style="width:' + pct + '%"></i></div>' : '');
@@ -2315,6 +2422,7 @@ function viewSimple(t) {
   else if (ch) h += '<div class="sec card"><div class="champ" style="font-size:18px">' + ic('trophy') + '<span>Campeão: ' + tn(t, ch, tm) + '</span></div></div>';
   const news = (t.news || []).slice().sort((a, b) => b.at - a.at).slice(0, 3);
   if (news.length) h += '<div class="sec">' + secH('Avisos', 'mega') + '<div class="news">' + news.map(n => '<article><time>' + esc(ago(n.at)) + '</time><p>' + esc(n.text) + '</p></article>').join('') + '</div></div>';
+  if (t.cfg.multi) h += calCard(t, R);
   if (t.stage === 'setup') {
     h += '<div class="sec card"><header>' + ic('users') + '<h3>Duplas inscritas</h3><span class="sp"></span><span class="chip">' + t.teams.length + '</span></header>' + (t.teams.length ? '<div class="list">' + t.teams.map(x => '<div class="li">' + av(t, x.id, tm) + '<span class="nm">' + tn(t, x.id, tm) + '</span></div>').join('') + '</div>' : '<p class="mut">As duplas aparecem aqui quando forem cadastradas.</p>') + '<p class="tnote">O sorteio ainda não foi feito. Os jogos aparecem aqui assim que o organizador sortear.</p></div>';
   }
@@ -2355,13 +2463,27 @@ function secH(title, icon, extra) { return '<div class="sec-h">' + (icon ? ic(ic
 function moreLink(k, label) { return '<button type="button" class="link" data-act="tab" data-k="' + k + '">' + label + ic('next') + '</button>'; }
 
 /* ---------- Linha de jogo ---------- */
+function calCard(t, R) {
+  const SL = stageList(t); if (!SL.length) return '';
+  const st = new Map(); t.matches.forEach(m => { const s = R.state(m); if (s === 'bye' || s === 'void') return; const k = stageKey(t, m); const x = st.get(k) || { done: 0, n: 0, live: 0 }; x.n++; if (s === 'done') x.done++; if (s === 'ready' && liveOf(t, m)) x.live++; st.set(k, x); });
+  let nextDone = false;
+  const rows = SL.map(x => {
+    const c = t.cal[x.k] || {}; const s = st.get(x.k); let chip = '';
+    if (s && s.n && s.done === s.n) chip = '<span class="chip">Encerrada</span>';
+    else if (s && (s.done || s.live)) { chip = '<span class="chip live">Em andamento</span>'; nextDone = true; }
+    else if (!nextDone) { chip = '<span class="chip pri">Próxima</span>'; nextDone = true; }
+    const lb = x.label.charAt(0).toUpperCase() + x.label.slice(1);
+    return '<div class="li"><span class="seed">' + ic('cal') + '</span><span class="nm">' + esc(lb) + '<br><span class="mut sm">' + esc(c.d ? dateDay(c.d) + (c.h ? ' · ' + c.h : '') : 'Data a definir') + ' · ' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + '</span></span>' + chip + '</div>';
+  });
+  return '<div class="sec card"><header>' + ic('cal') + '<h3>Calendário</h3><span class="sp"></span><span class="chip">' + SL.length + ' etapas</span></header><div class="list">' + rows.join('') + '</div></div>';
+}
 function slotLabel(t, m, side, R) {
   const s = side === 'a' ? m.a : m.b; if (!s) return 'A definir';
   const id = s.w || s.l; if (id) { const src = R.byId.get(id); if (src && src.n) return (s.w ? 'Vencedor do J' : 'Perdedor do J') + src.n; }
   if (s.t) return 'Dupla removida';
   return 'A definir';
 }
-function whenText(m) { return [m.time, m.court ? 'Quadra ' + m.court : ''].filter(Boolean).join(' · '); }
+function whenText(t, m) { return [t && t.cfg.multi ? dateShort(matchDate(t, m)) : '', m.time, m.court ? 'Quadra ' + m.court : ''].filter(Boolean).join(' · '); }
 function mrow(t, m, R, tm, lbl) {
   const st = R.state(m); const p = R.part(m); const o = st === 'done' ? R.outcome(m) : null;
   const L = !o && st === 'ready' ? liveOf(t, m) : null; const ld = L ? liveDerive(L, fmtFor(t, m), t.cfg.live.tto) : null;
@@ -2389,7 +2511,7 @@ function mrow(t, m, R, tm, lbl) {
   let right;
   if (ld) right = '<span class="mr-t live"><span class="dot pulse"></span>Ao vivo</span>';
   else if (o) right = '<span class="mr-t">' + (o.kind === 'wo' ? 'W.O.' : o.kind === 'ret' ? 'Abandono' : 'Encerrado') + '</span>';
-  else if (whenText(m)) right = '<span class="mr-t">' + ic('clock') + esc(whenText(m).replace('Quadra ', 'Q')) + '</span>';
+  else if (whenText(t, m)) right = '<span class="mr-t">' + ic('clock') + esc(whenText(t, m).replace('Quadra ', 'Q')) + '</span>';
   else if (canEdit() && st === 'ready') right = '<span class="mr-t act">' + ic('edit') + 'Lançar</span>';
   else right = '<span class="mr-t">' + (st === 'ready' ? 'A jogar' : 'Aguardando') + '</span>';
   const label = lbl == null ? phaseLabel(t, m) : lbl;
@@ -2504,12 +2626,17 @@ function tabJogos(t, R) {
     '<div class="chips" data-keep="chips2">' + sts.map(x => '<button type="button" class="chipb' + (UI.f.st === x[0] ? ' on' : '') + '" data-act="fst" data-k="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>';
   if (canEdit() && !t.matches.some(m => m.time)) h += note('info', 'Defina quadras e horários de todos os jogos de uma vez em <b>Programação</b>.') + '<div style="height:14px"></div>';
   if (!list.length) return h + '<div class="card empty"><p class="mut">Nenhum jogo com esses filtros.</p></div>';
+  const multi = !!t.cfg.multi; const SL = multi ? stageList(t) : []; const slab = new Map(SL.map(x => [x.k, x.label]));
+  if (multi && canEdit()) { const miss = SL.filter(x => !(t.cal[x.k] && t.cal[x.k].d)).length; if (miss) h += note('warn', miss + ' etapa(s) sem data. Defina as datas em <b>Ajustes → Dias e rodadas</b>.') + '<div style="height:14px"></div>'; }
+  const dayHead = d => { if (!d) return 'Sem data definida'; const ks = SL.filter(x => t.cal[x.k] && t.cal[x.k].d === d).map(x => x.label); const lb = dateDay(d); return lb.charAt(0).toUpperCase() + lb.slice(1) + (ks.length ? ' · ' + ks.join(', ') : ''); };
   const secOf = m => {
+    if (multi) return dayHead(matchDate(t, m));
     if (m.ph === 'K') return chave ? (t.cfg.fmt === 'groups' ? 'Mata-mata · seguindo a chave' : 'Seguindo a chave') : phaseLabel(t, m);
     if (m.ph === 'G') return chave ? 'Grupo ' + m.g : m.rd + 'ª rodada';
     return m.rd + 'ª rodada';
   };
-  const lblOf = m => m.ph === 'G' ? (chave ? m.rd + 'ª rodada' : 'Grupo ' + m.g) : m.ph === 'K' ? (chave ? phaseLabel(t, m) : '') : '';
+  const lblOf = m => multi ? phaseLabel(t, m) : m.ph === 'G' ? (chave ? m.rd + 'ª rodada' : 'Grupo ' + m.g) : m.ph === 'K' ? (chave ? phaseLabel(t, m) : '') : '';
+  void slab;
   let last = '', buf = '';
   const flush = () => { if (buf) { h += '<div class="mlist">' + buf + '</div>'; buf = ''; } };
   list.forEach(m => { const sec = secOf(m); if (sec !== last) { flush(); h += '<div class="ghd">' + esc(sec) + '</div>'; last = sec; } buf += mrow(t, m, R, tm, lblOf(m)); });
@@ -2574,7 +2701,7 @@ function bmHTML(t, R, m, tm, opt) {
     const sc = o ? (side === 'a' ? o.sa : o.sb) : ld && ld.sets.length ? (side === 'a' ? ld.sets[ld.cur].a : ld.sets[ld.cur].b) : '';
     return '<div class="bm-r' + (win ? ' w' : '') + (ph ? ' ph' : '') + '"><span class="nm">' + tag + esc(nm) + '</span><span class="s">' + sc + '</span></div>';
   };
-  return '<button type="button" class="bm ' + st + (ld ? ' live' : '') + '" data-act="match" data-mid="' + esc(m.id) + '"' + (from ? ' data-from="' + esc(from) + '"' : '') + (opt.preview ? ' tabindex="-1"' : '') + '><div class="bm-h"><span>' + (m.n ? 'J' + m.n : st === 'bye' ? 'Avança direto' : '') + (ld ? ' · ao vivo' : '') + (st === 'void' ? ' · não foi necessária' : '') + '</span><span>' + esc(whenText(m).replace('Quadra ', 'Q')) + '</span></div>' + row('a') + row('b') + '</button>';
+  return '<button type="button" class="bm ' + st + (ld ? ' live' : '') + '" data-act="match" data-mid="' + esc(m.id) + '"' + (from ? ' data-from="' + esc(from) + '"' : '') + (opt.preview ? ' tabindex="-1"' : '') + '><div class="bm-h"><span>' + (m.n ? 'J' + m.n : st === 'bye' ? 'Avança direto' : '') + (ld ? ' · ao vivo' : '') + (st === 'void' ? ' · não foi necessária' : '') + '</span><span>' + esc(whenText(t, m).replace('Quadra ', 'Q')) + '</span></div>' + row('a') + row('b') + '</button>';
 }
 function bracketHTML(t, R, ms, opt) {
   const tm = teamMap(t); const ids = new Set(ms.map(m => m.id)); const o = Object.assign({ ids }, opt);
@@ -2735,18 +2862,43 @@ function tabSorteio(t, R) {
 }
 
 /* ---------- Regulamento ---------- */
-const RULES = [
-  ['Quadra e rede', ['Quadra de areia de 16 m × 8 m, sem linha central nem linha de ataque; as fitas fazem parte da quadra (bola na linha é dentro).', 'Zona livre de pelo menos 3 m ao redor.', 'Altura da rede: 2,43 m no masculino e 2,24 m no feminino.']],
-  ['Duplas', ['Cada dupla tem 2 atletas, sem substituições.', 'As atletas podem se posicionar livremente: não existe falta de posição nem rodízio.', 'Se uma atleta não puder continuar, a dupla é declarada incompleta e perde a partida.']],
-  ['Pontos e sets', ['Todo rali vale ponto (sistema de ponto direto).', 'A partida é em melhor de 3 sets. Os sets 1 e 2 vão a 21 pontos, com 2 de vantagem e sem limite (22×20, 23×21…).', 'O set decisivo (3º) vai a 15 pontos, também com 2 de vantagem.', 'Torneios locais podem usar set único (de 15, 18, 21 ou 25) para caber na programação; o regulamento da CBV prevê isso em caso de imprevistos.']],
-  ['Troca de lado e tempos', ['As duplas trocam de lado a cada 7 pontos somados nos sets 1 e 2 e a cada 5 pontos no set decisivo, sem demora.', 'Cada dupla tem 1 tempo de descanso de 30 segundos por set.', 'Em competições oficiais da FIVB há um tempo técnico de 30 segundos quando a soma dos pontos chega a 21 nos sets 1 e 2.', 'O intervalo entre sets é de 1 minuto.', 'Em caso de lesão, a atleta tem até 5 minutos de recuperação, uma vez por partida.']],
-  ['Sorteio e saque', ['Antes do 1º set e antes do set decisivo há sorteio: quem vence escolhe sacar ou receber, ou o lado da quadra. No 2º set, a escolha é de quem perdeu o primeiro sorteio.', 'A ordem de saque de cada dupla é definida no início do set e mantida até o fim dele.', 'As atletas alternam o saque: quando a dupla recupera o direito de sacar, saca quem não sacou da última vez.', 'O saque deve ser feito em até 5 segundos depois do apito.']],
-  ['Toques', ['Cada dupla tem até 3 toques para devolver a bola; a mesma atleta não pode tocar duas vezes seguidas.', 'O bloqueio conta como um dos 3 toques, e quem bloqueou pode dar o toque seguinte.', 'O toque de dedos (levantamento) precisa ser limpo, sem condução. Na defesa de uma bola forte, a bola pode ser segurada por um instante.', 'Para mandar a bola ao adversário com toque de dedos, ele deve ser na direção perpendicular à linha dos ombros (salvo quando a intenção é levantar para a parceira).', 'A "largadinha" com a ponta dos dedos é falta; dá para largar com os nós dos dedos (o "cotoco") ou com a mão firme.']],
-  ['Rede e invasão', ['Tocar a rede ou a antena durante a ação de jogar a bola é falta.', 'Pode passar por baixo da rede para o lado adversário, desde que não atrapalhe a jogada do adversário.', 'No ataque, a mão pode passar sobre a rede, desde que o contato com a bola comece no próprio espaço.']],
-  ['Novidades das regras 2025–2028', ['Uma bola que cruza para o lado adversário por fora das antenas só pode ser recuperada se veio do 1º toque da dupla; depois do 2º toque, é bola fora.', 'A bola que passa por baixo da rede continua em jogo até cruzar totalmente o plano vertical da rede.', 'O primeiro pedido indevido que não atrasa o jogo é apenas recusado e anotado, sem punição.']],
-  ['W.O., contusão e abandono (CBV)', ['W.O. (não comparecimento): vitória por 2×0 (21×0, 21×0), ou 21×0 em jogos de set único; a dupla ausente recebe 0 ponto.', 'Contusão: a dupla que não pode continuar perde, mas recebe o ponto de derrota (1 ponto).', 'Desistência durante o jogo: a dupla que sai perde, fica com os pontos e sets que já tinha, e a adversária recebe o que faltava para vencer.', 'Pontos conquistados por W.O. ou desistência não entram no cálculo do pontos average.']],
-  ['Classificação nos grupos', ['CBV e FIVB: vitória vale 2 pontos, derrota 1 e W.O. 0.', 'CBV (Circuito Brasileiro): em caso de empate valem pontos average, depois sets average, depois o ranking de entrada.', 'FIVB (Beach Pro Tour): empate de 2 duplas é decidido pelo pontos average do grupo e depois pelo confronto direto; empate de 3 ou mais, pelo pontos average só entre as empatadas, depois do grupo todo, depois o ranking.', 'Grupos são montados pelo ranking em serpentina (1, 8, 9, 16 no grupo A; 2, 7, 10, 15 no B…) ou por sorteio, como neste app.']]
-];
+const RULES_FIXED = {
+  quadra: ['Quadra e rede', ['Quadra de areia de 16 m × 8 m, sem linha central nem linha de ataque; as fitas fazem parte da quadra (bola na linha é dentro).', 'Zona livre de pelo menos 3 m ao redor.', 'Altura da rede: 2,43 m no masculino e 2,24 m no feminino.']],
+  duplas: ['Duplas', ['Cada dupla tem 2 atletas, sem substituições.', 'As atletas podem se posicionar livremente: não existe falta de posição nem rodízio.', 'Se uma atleta não puder continuar, a dupla é declarada incompleta e perde a partida.']],
+  toques: ['Toques', ['Cada dupla tem até 3 toques para devolver a bola; a mesma atleta não pode tocar duas vezes seguidas.', 'O bloqueio conta como um dos 3 toques, e quem bloqueou pode dar o toque seguinte.', 'O toque de dedos (levantamento) precisa ser limpo, sem condução. Na defesa de uma bola forte, a bola pode ser segurada por um instante.', 'Para mandar a bola ao adversário com toque de dedos, ele deve ser na direção perpendicular à linha dos ombros (salvo quando a intenção é levantar para a parceira).', 'A "largadinha" com a ponta dos dedos é falta; dá para largar com os nós dos dedos (o "cotoco") ou com a mão firme.']],
+  rede: ['Rede e invasão', ['Tocar a rede ou a antena durante a ação de jogar a bola é falta.', 'Pode passar por baixo da rede para o lado adversário, desde que não atrapalhe a jogada do adversário.', 'No ataque, a mão pode passar sobre a rede, desde que o contato com a bola comece no próprio espaço.']],
+  novidades: ['Novidades das regras 2025–2028', ['Uma bola que cruza para o lado adversário por fora das antenas só pode ser recuperada se veio do 1º toque da dupla; depois do 2º toque, é bola fora.', 'A bola que passa por baixo da rede continua em jogo até cruzar totalmente o plano vertical da rede.', 'O primeiro pedido indevido que não atrasa o jogo é apenas recusado e anotado, sem punição.']]
+};
+/* Resumo das regras oficiais, já no formato deste campeonato (set único de 21 não fala em 3º set, tie-break etc.). */
+function officialRules(t) {
+  const c = t.cfg; const pf = phaseFormats(t).map(x => [x[0], normFmt(x[1])]);
+  const allOne = pf.length > 0 && pf.every(x => x[1].sets === 1); const anyBo3 = pf.some(x => x[1].sets === 3);
+  const tbl = c.fmt === 'groups' || c.fmt === 'rr'; const sc = c.scoring; const one = oneSet(c);
+  const pts = ['Todo rali vale ponto (sistema de ponto direto).'].concat(fmtSentences(t));
+  const ex = pf.find(x => x[1].adv && !x[1].cap); if (ex) { const p = ex[1].pts; pts.push('Com 2 pontos de vantagem, o set continua até alguém abrir 2: ' + (p + 1) + '×' + (p - 1) + ', ' + (p + 2) + '×' + p + ' e assim por diante.'); }
+  const targets = new Set(); pf.forEach(x => { targets.add(x[1].pts); if (x[1].sets === 3) targets.add(x[1].tb); });
+  const tg = Array.from(targets).sort((a, b) => b - a);
+  const lado = tg.length === 1 ? ['As duplas trocam de lado a cada ' + switchEvery(tg[0]) + ' pontos somados, sem demora.'] : tg.map(x => 'Sets de ' + x + ' pontos: troca de lado a cada ' + switchEvery(x) + ' pontos somados.');
+  lado.push(allOne ? 'Cada dupla tem 1 tempo de descanso de 30 segundos por partida.' : 'Cada dupla tem 1 tempo de descanso de 30 segundos por set.');
+  if (anyBo3) { lado.push('Nas partidas em melhor de 3 sets, há um tempo técnico de 30 segundos quando a soma dos pontos chega a 21 nos sets 1 e 2 (competições oficiais da FIVB).'); lado.push('O intervalo entre sets é de 1 minuto.'); }
+  lado.push('Em caso de lesão, a atleta tem até 5 minutos de recuperação, uma vez por partida.');
+  const saque = [allOne ? 'Antes da partida há sorteio: quem vence escolhe sacar ou receber, ou o lado da quadra.' : 'Antes do 1º set e antes do set decisivo há sorteio: quem vence escolhe sacar ou receber, ou o lado da quadra. No 2º set, a escolha é de quem perdeu o primeiro sorteio.', 'A ordem de saque de cada dupla é definida no início ' + (allOne ? 'da partida' : 'do set') + ' e mantida até o fim ' + (allOne ? 'dela' : 'dele') + '.', 'As atletas alternam o saque: quando a dupla recupera o direito de sacar, saca quem não sacou da última vez.', 'O saque deve ser feito em até 5 segundos depois do apito.'];
+  const mf = normFmt(c.fmt === 'se' || c.fmt === 'de' ? c.ko : c.match);
+  const wo = ['W.O. (não comparecimento): vitória por ' + (mf.sets === 1 ? mf.pts + '×0' : '2×0 (' + mf.pts + '×0, ' + mf.pts + '×0)') + (tbl ? '; a dupla ausente recebe ' + sc.wo + ' ponto' + (Math.abs(sc.wo) === 1 ? '' : 's') : '') + '.'];
+  if (tbl) wo.push('Contusão: a dupla que não pode continuar perde' + (c.retLoss ? ', mas recebe o ponto de derrota (' + (one ? sc.l02 : sc.l12) + ' ponto' + (Math.abs(one ? sc.l02 : sc.l12) === 1 ? '' : 's') + ')' : ' e conta como W.O.') + '.');
+  wo.push('Desistência durante o jogo: a dupla que sai perde, fica com os pontos ' + (allOne ? '' : 'e sets ') + 'que já tinha, e a adversária recebe o que faltava para vencer.');
+  wo.push(c.woAvg ? 'Neste campeonato, os placares de W.O. e desistência entram no pontos average.' : 'Pontos conquistados por W.O. ou desistência não entram no cálculo do pontos average.');
+  const out = [RULES_FIXED.quadra, RULES_FIXED.duplas, ['Pontos e ' + (allOne ? 'partida' : 'sets'), pts], ['Troca de lado e tempos', lado], ['Sorteio e saque', saque], RULES_FIXED.toques, RULES_FIXED.rede, RULES_FIXED.novidades, ['W.O., contusão e abandono', wo]];
+  if (tbl) {
+    const cl = ['Neste campeonato: ' + scoreText(c) + '.'];
+    const tb = tbText(c); if (tb) cl.push('Desempate: ' + tb + '.');
+    if (one) cl.push('Como os jogos são em set único, critérios de sets (sets average, saldo de sets) não se aplicam.');
+    cl.push('Referência: na CBV e na FIVB, vitória vale 2 pontos, derrota 1 e W.O. 0.');
+    if (c.fmt === 'groups') cl.push('Grupos são montados pelo ranking em serpentina (1, 8, 9, 16 no grupo A; 2, 7, 10, 15 no B…) ou por sorteio, como neste app.');
+    out.push([c.fmt === 'groups' ? 'Classificação nos grupos' : 'Classificação', cl]);
+  }
+  return out;
+}
 function rulesHTML(t, openFirst) {
   const secs = parseRules(t.rules && t.rules.text); if (!secs.length) return '';
   return secs.map((sec, i) => {
@@ -2760,6 +2912,8 @@ function rulesHTML(t, openFirst) {
 function formatKV(t) {
   const c = t.cfg; const sc = c.scoring; const one = oneSet(c); const kv = [];
   kv.push(['Formato', FORMAT_LABEL[c.fmt]]);
+  if (c.multi) { const n = stageList(t).length; const sp = calLines(t).length ? dateSpan(t) : ''; kv.push(['Dias', 'Vários dias: ' + n + ' etapa' + (n === 1 ? '' : 's') + (sp ? ', ' + (sp.indexOf(' a ') > 0 ? 'de ' + sp : 'em ' + sp) : ' (datas a definir)')]); }
+  else if (t.date) kv.push(['Dia', 'Um dia só: ' + dateDay(t.date) + '/' + t.date.slice(0, 4)]);
   if (c.fmt === 'groups') kv.push(['Grupos', (c.g.n === 1 ? 'Grupo único' : c.g.n + ' grupos') + '; ' + (c.g.geral ? 'avançam as ' + c.g.k + ' melhores na classificação geral' : 'classificam ' + c.g.q + ' por grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '')) + '; mata-mata ' + (c.g.third ? 'com' : 'sem') + ' disputa de 3º lugar']);
   if (c.fmt === 'rr') kv.push(['Turnos', c.rr.legs === 2 ? 'Turno e returno' : 'Turno único']);
   if (c.fmt === 'se') kv.push(['Chave', 'Eliminatória simples ' + (c.se.third ? 'com' : 'sem') + ' disputa de 3º lugar']);
@@ -2771,7 +2925,8 @@ function formatKV(t) {
   const mf = normFmt(c.fmt === 'se' || c.fmt === 'de' ? c.ko : c.match);
   kv.push(['W.O.', (mf.sets === 1 ? 'Vitória por ' + mf.pts + '×0' : 'Vitória por 2×0 com parciais de ' + mf.pts + '×0') + '; a dupla ausente recebe ' + sc.wo + ' ponto(s)']);
   kv.push(['Abandono', 'A dupla que abandona perde, mantém seus pontos e sets, e conta como ' + (c.retLoss ? 'derrota' : 'W.O.')]);
-  kv.push(['Placar ao vivo', 'Troca de lado a cada 7 pontos (sets de 21) e a cada 5 (sets de 15)' + (c.live.tto ? '; tempo técnico aos 21 pontos somados nos sets 1 e 2' : '')]);
+  const pfs = phaseFormats(t).map(x => normFmt(x[1])); const tgs = new Set(); pfs.forEach(f => { tgs.add(f.pts); if (f.sets === 3) tgs.add(f.tb); }); const tga = Array.from(tgs).sort((a, b) => b - a);
+  kv.push(['Placar ao vivo', (tga.length === 1 ? 'Troca de lado a cada ' + switchEvery(tga[0]) + ' pontos somados' : 'Troca de lado ' + tga.map(x => 'a cada ' + switchEvery(x) + ' pontos (sets de ' + x + ')').join(' e ')) + (c.live.tto && pfs.some(f => f.sets === 3) ? '; tempo técnico aos 21 pontos somados nos sets 1 e 2 (melhor de 3)' : '')]);
   return kv;
 }
 function tabRegras(t) {
@@ -2782,8 +2937,8 @@ function tabRegras(t) {
   else if (own) h += '<div class="card stack"><header>' + ic('book') + '<h3>Regras do seu campeonato</h3></header><p class="mut">Escreva ou cole as regras que valem no seu campeonato: sistema de disputa, quadra, saque, toques, tempos, conduta e arbitragem. Elas aparecem aqui para todos que acompanham.</p><div class="row"><button class="btn sun" data-act="rulesEdit">' + ic('edit') + 'Escrever ou colar regras</button><button class="btn ghost" data-act="rulesEdit" data-tpl="1">' + ic('list') + 'Começar com um modelo</button></div></div>';
   h += '<div class="sec card"><header>' + ic('table') + '<h3>Formato e pontuação</h3><span class="sp"></span><span class="chip">Automático</span></header><dl class="kv">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>').join('') + '</dl>' + (t.notes ? '<div class="note" style="margin-top:14px;white-space:pre-wrap">' + ic('info') + '<div>' + esc(t.notes) + '</div></div>' : '') + '<p class="tnote">Gerado a partir dos ajustes do campeonato.' + (own ? ' Para mudar, use a aba Ajustes.' : '') + '</p></div>';
   if (t.rules.official) {
-    h += '<div class="sec">' + secH('Regras oficiais do vôlei de praia', 'ball', own ? '<button type="button" class="link" data-act="rulesOfficial">Ocultar</button>' : '') + '<p class="mut" style="margin-bottom:12px">Resumo das Regras Oficiais de Vôlei de Praia 2025–2028 da FIVB, adotadas pela CBV. ' + (has ? 'Onde as regras do campeonato forem diferentes, valem as do campeonato.' : 'Valem para o que o campeonato não definir de outro jeito.') + '</p><div class="stack" style="gap:10px">' +
-      RULES.map(r => '<details class="rule"><summary>' + esc(r[0]) + '</summary><div class="rule-b"><ul>' + r[1].map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></details>').join('') + '</div><p class="sm mut" style="margin-top:14px">Fontes: <a href="https://www.fivb.com/beach-volleyball/the-game/official-rules-of-the-games/" target="_blank" rel="noopener noreferrer">FIVB · regras oficiais</a> · <a href="https://assets.soudovolei.com.br/Regulamento_CBVP_2026_000d0175d9.pdf" target="_blank" rel="noopener noreferrer">CBV · regulamento do Circuito Brasileiro 2026</a></p></div>';
+    h += '<div class="sec">' + secH('Regras oficiais do vôlei de praia', 'ball', own ? '<button type="button" class="link" data-act="rulesOfficial">Ocultar</button>' : '') + '<p class="mut" style="margin-bottom:12px">Resumo das Regras Oficiais de Vôlei de Praia 2025–2028 da FIVB, adotadas pela CBV, já ajustado ao formato deste campeonato. ' + (has ? 'Onde as regras do campeonato forem diferentes, valem as do campeonato.' : 'Valem para o que o campeonato não definir de outro jeito.') + '</p><div class="stack" style="gap:10px">' +
+      officialRules(t).map(r => '<details class="rule"><summary>' + esc(r[0]) + '</summary><div class="rule-b"><ul>' + r[1].map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></details>').join('') + '</div><p class="sm mut" style="margin-top:14px">Fontes: <a href="https://www.fivb.com/beach-volleyball/the-game/official-rules-of-the-games/" target="_blank" rel="noopener noreferrer">FIVB · regras oficiais</a> · <a href="https://assets.soudovolei.com.br/Regulamento_CBVP_2026_000d0175d9.pdf" target="_blank" rel="noopener noreferrer">CBV · regulamento do Circuito Brasileiro 2026</a></p></div>';
   } else if (own) h += '<p class="mut sm" style="margin-top:18px">O resumo das regras oficiais da FIVB/CBV está oculto para quem acompanha. <button type="button" class="link" data-act="rulesOfficial">Mostrar</button></p>';
   return h;
 }
@@ -2800,11 +2955,26 @@ function fmtControl(t, ph, label) {
   }
   return h;
 }
+const EVERY_LABEL = { 1: 'Todo dia', 2: 'A cada 2 dias', 3: 'A cada 3 dias', 7: 'Toda semana', 14: 'A cada 2 semanas', 15: 'A cada 15 dias', 21: 'A cada 3 semanas', 28: 'A cada 4 semanas', 30: 'A cada 30 dias' };
+function daysCard(t) {
+  const c = t.cfg;
+  let h = '<div class="card stack" id="dias"><header>' + ic('cal') + '<h3>Dias e rodadas</h3></header><div class="seg" role="radiogroup" aria-label="Duração do campeonato">' +
+    [['0', 'Um dia só'], ['1', 'Vários dias (rodadas)']].map(x => { const on = (x[0] === '1') === !!c.multi; return '<button type="button" role="radio" aria-checked="' + on + '" class="' + (on ? 'on' : '') + '" data-act="multi" data-k="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  if (!c.multi) return h + '<p class="mut sm">Todos os jogos ' + (t.date ? 'em ' + esc(dateDay(t.date)) : 'no mesmo dia') + '. Quadras e horários ficam em Jogos → Programação.</p></div>';
+  const SL = stageList(t);
+  h += '<p class="mut sm">Cada rodada (e cada fase do mata-mata) acontece na data marcada. A classificação soma todas as rodadas, e a programação de horários recomeça a cada dia.</p>';
+  h += '<div class="grid2"><label class="fld"><span>Dias de jogos</span><select id="c_every" data-ch="cfg" data-path="every" data-type="int">' + EVERY.map(v => '<option value="' + v + '"' + (c.every === v ? ' selected' : '') + '>' + EVERY_LABEL[v] + '</option>').join('') + '</select></label><label class="fld"><span>Rodadas por dia</span><select id="c_per" data-ch="cfg" data-path="per" data-type="int">' + [1, 2, 3, 4, 5, 6].map(v => '<option value="' + v + '"' + (c.per === v ? ' selected' : '') + '>' + v + (v === 1 ? ' rodada' : ' rodadas') + '</option>').join('') + '</select></label></div>';
+  if (!SL.length) return h + '<p class="mut">As rodadas aparecem aqui quando houver duplas suficientes cadastradas.</p></div>';
+  h += '<button type="button" class="btn soft" data-act="calFill">' + ic('cal') + 'Preencher as datas a partir de ' + esc(t.date ? dateShort(t.date) : 'hoje') + '</button>';
+  h += '<div class="list cal-list">' + SL.map(x => { const v = t.cal[x.k] || {}; const lb = x.label.charAt(0).toUpperCase() + x.label.slice(1); return '<div class="li cal-li"><span class="nm">' + esc(lb) + '<br><span class="mut sm">' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + (v.d ? ' · ' + esc(weekday(v.d)) : '') + '</span></span><input type="date" aria-label="Data: ' + esc(lb) + '" value="' + esc(v.d || '') + '" data-ch="calD" data-k="' + x.k + '"><input type="time" aria-label="Início: ' + esc(lb) + '" value="' + esc(v.h || '') + '" data-ch="calH" data-k="' + x.k + '"></div>'; }).join('') + '</div>';
+  return h + '<p class="mut sm">O horário é opcional: sem ele, vale o "primeiro jogo" da Programação.</p></div>';
+}
 function tabAjustes(t) {
   if (!canEdit()) return '';
   const c = t.cfg; const setup = t.stage === 'setup';
   let h = tabHead('Ajustes') + '<div class="stack">';
-  h += '<div class="card stack"><header>' + ic('edit') + '<h3>Dados do campeonato</h3></header><label class="fld"><span>Nome</span><input id="f_name" value="' + esc(t.name) + '" maxlength="80" data-ch="info" data-f="name"></label><div class="grid2"><label class="fld"><span>Categoria</span><input id="f_cat" value="' + esc(t.cat) + '" maxlength="40" list="cats2" data-ch="info" data-f="cat"><datalist id="cats2">' + CATS.map(x => '<option value="' + x + '">').join('') + '</datalist></label><label class="fld"><span>Data</span><input id="f_date" type="date" value="' + esc(t.date) + '" data-ch="info" data-f="date"></label></div><label class="fld"><span>Local</span><input id="f_place" value="' + esc(t.place) + '" maxlength="80" data-ch="info" data-f="place"></label>' + (t.sample ? '' : '<label class="sw"><input type="checkbox" data-ch="pub"' + (t.pub ? ' checked' : '') + '><span>Mostrar na página do público</span></label>') + '<label class="fld"><span>Observações do regulamento (aparecem para todos)</span><textarea id="f_notes" maxlength="4000" data-ch="info" data-f="notes" placeholder="Ex.: inscrição, premiação, horário de chegada, uniforme…">' + esc(t.notes) + '</textarea></label></div>';
+  h += '<div class="card stack"><header>' + ic('edit') + '<h3>Dados do campeonato</h3></header><label class="fld"><span>Nome</span><input id="f_name" value="' + esc(t.name) + '" maxlength="80" data-ch="info" data-f="name"></label><div class="grid2"><label class="fld"><span>Categoria</span><input id="f_cat" value="' + esc(t.cat) + '" maxlength="40" list="cats2" data-ch="info" data-f="cat"><datalist id="cats2">' + CATS.map(x => '<option value="' + x + '">').join('') + '</datalist></label><label class="fld"><span>' + (c.multi ? 'Data da 1ª rodada' : 'Data') + '</span><input id="f_date" type="date" value="' + esc(t.date) + '" data-ch="info" data-f="date"></label></div><label class="fld"><span>Local</span><input id="f_place" value="' + esc(t.place) + '" maxlength="80" data-ch="info" data-f="place"></label>' + (t.sample ? '' : '<label class="sw"><input type="checkbox" data-ch="pub"' + (t.pub ? ' checked' : '') + '><span>Mostrar na página do público</span></label>') + '<label class="fld"><span>Observações do regulamento (aparecem para todos)</span><textarea id="f_notes" maxlength="4000" data-ch="info" data-f="notes" placeholder="Ex.: inscrição, premiação, horário de chegada, uniforme…">' + esc(t.notes) + '</textarea></label></div>';
+  h += daysCard(t);
   h += '<div class="card stack"><header>' + ic('bracket') + '<h3>Formato</h3></header>' + (setup ? '<label class="fld"><span>Sistema de disputa</span>' + sel('fmt', Object.keys(FORMAT_LABEL).map(k => [k, FORMAT_LABEL[k]]), c.fmt) + '</label><p class="mut sm">Grupos, classificados e método do sorteio ficam na aba Sorteio.</p>' : '<p class="mut">' + esc(FORMAT_LABEL[c.fmt]) + '. Para mudar o sistema de disputa, refaça o sorteio.</p>') +
     (c.fmt !== 'rr' ? '<label class="fld"><span>Ordem dos jogos</span><select id="c_order" data-ch="order"><option value="fase"' + (c.order === 'fase' ? ' selected' : '') + '>Por fase (rodada a rodada)</option><option value="chave"' + (c.order === 'chave' ? ' selected' : '') + '>' + (c.fmt === 'groups' ? 'Seguindo as chaves (grupo a grupo, cada grupo na sua quadra)' : 'Seguindo a chave (pelo caminho da chave)') + '</option></select></label>' : '') + '</div>';
   h += '<div class="card stack"><header>' + ic('ball') + '<h3>Formato das partidas</h3></header>';
@@ -2825,7 +2995,8 @@ function tabAjustes(t) {
     }
     h += tog('woAvg', c.woAvg, 'Placares de W.O. e abandono entram nos averages') + tog('retLoss', c.retLoss, 'Abandono por contusão conta como derrota (recebe o ponto de derrota)') + '</div>';
   }
-  h += '<div class="card stack"><header>' + ic('timer') + '<h3>Placar ao vivo</h3></header>' + tog('live.tto', c.live.tto, 'Avisar o tempo técnico aos 21 pontos somados (sets 1 e 2)') + '<p class="mut sm">A troca de lado é avisada automaticamente a cada 7 pontos em sets de 21 e a cada 5 em sets de 15.</p></div>';
+  const bo3 = phaseFormats(t).some(x => normFmt(x[1]).sets === 3);
+  h += '<div class="card stack"><header>' + ic('timer') + '<h3>Placar ao vivo</h3></header>' + (bo3 ? tog('live.tto', c.live.tto, 'Avisar o tempo técnico aos 21 pontos somados (sets 1 e 2 das partidas em melhor de 3)') : '') + '<p class="mut sm">A troca de lado é avisada automaticamente: a cada 7 pontos somados em sets de 21' + (bo3 ? ' e a cada 5 nos sets de 15' : '') + '.</p></div>';
   h += '<div class="card stack"><header>' + ic('shield') + '<h3>Backup e segurança</h3></header><p class="mut">' + (S.mode === 'owner' ? 'Cada alteração é salva na nuvem. Além disso, o app guarda cópias automáticas (a cada 3 minutos e antes de sorteios, mata-mata e exclusões) e uma cópia neste aparelho.' : 'Os dados ficam neste navegador, com cópias automáticas. Baixe um backup para guardar em outro lugar.') + (t.bkAt ? ' Última cópia: ' + esc(fmtWhen(t.bkAt)) + '.' : '') + '</p><div class="row"><button class="btn soft" data-act="backups" data-tid="' + esc(t.id) + '">' + ic('refresh') + 'Ver e restaurar cópias</button><button class="btn ghost" data-act="exportOne">' + ic('download') + 'Baixar este campeonato</button><button class="btn ghost" data-act="share" data-k="files">' + ic('table') + 'Planilhas</button></div></div>';
   if (SITE && S.mode === 'owner') h += '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">Conectado como <b>' + esc(S.auth ? S.auth.user : '') + '</b>. Quem abre o link vê a página do público; para editar é preciso entrar com e-mail e senha.</p><div class="row"><button class="btn soft" data-act="pwMail">' + ic('lock') + 'Trocar senha</button><button class="btn ghost" data-act="logout">Sair da área do organizador</button></div></div>';
   if (!SITE && S.mode === 'owner') h += '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">' + (S.auth ? 'Usuário: <b>' + esc(S.auth.user) + '</b>. Quem abre o link vê a página do público; para editar é preciso entrar com usuário e senha.' : 'Ainda sem senha: crie um usuário e uma senha para que só você, entrando, consiga editar.') + '</p><div class="row">' + (S.auth ? '<button class="btn soft" data-act="loginReset">' + ic('lock') + 'Alterar senha</button><button class="btn ghost" data-act="logout">Sair da área do organizador</button>' : '<button class="btn sun" data-act="login">' + ic('lock') + 'Criar login e senha</button>') + '</div></div>';
@@ -2936,7 +3107,7 @@ MODALS.match = p => {
   const L = !o && st === 'ready' ? liveOf(t, m) : null; const ld = L ? liveDerive(L, fmtFor(t, m)) : null;
   const nm = s => { const id = pp[s === 'a' ? 0 : 1]; return id && id !== BYE ? tn(t, id, tm) : esc(slotLabel(t, m, s, R)); };
   let b = '<div class="vsbox"><div>' + av(t, pp[0], tm) + '<div class="nm">' + nm('a') + '</div>' + (o ? '<div class="big" style="color:' + (o.w === 'a' ? 'var(--pri)' : 'var(--mut)') + '">' + o.sa + '</div>' : '') + '</div><div class="x">x</div><div>' + av(t, pp[1], tm) + '<div class="nm">' + nm('b') + '</div>' + (o ? '<div class="big" style="color:' + (o.w === 'b' ? 'var(--pri)' : 'var(--mut)') + '">' + o.sb + '</div>' : '') + '</div></div>';
-  b += '<dl class="kv"><dt>Fase</dt><dd>' + esc(phaseLabel(t, m)) + '</dd>' + (m.n ? '<dt>Jogo</dt><dd>J' + m.n + '</dd>' : '') + (whenText(m) ? '<dt>Quando</dt><dd>' + esc(whenText(m)) + '</dd>' : '') + '<dt>Formato</dt><dd>' + esc(fmtLabel(o ? o.f : fmtFor(t, m))) + '</dd>' + (o ? '<dt>Parciais</dt><dd>' + esc(setsText(o)) + '</dd>' : '') + '</dl>';
+  b += '<dl class="kv"><dt>Fase</dt><dd>' + esc(phaseLabel(t, m)) + '</dd>' + (m.n ? '<dt>Jogo</dt><dd>J' + m.n + '</dd>' : '') + (whenText(t, m) ? '<dt>Quando</dt><dd>' + esc(t.cfg.multi && matchDate(t, m) ? whenText(t, m).replace(dateShort(matchDate(t, m)), dateDay(matchDate(t, m))) : whenText(t, m)) + '</dd>' : '') + '<dt>Formato</dt><dd>' + esc(fmtLabel(o ? o.f : fmtFor(t, m))) + '</dd>' + (o ? '<dt>Parciais</dt><dd>' + esc(setsText(o)) + '</dd>' : '') + '</dl>';
   if (o && o.kind === 'wo') b += note('info', 'Vitória por W.O.: a dupla adversária não compareceu.');
   if (o && o.kind === 'ret') b += note('info', 'Vitória por abandono: a dupla adversária não pôde continuar. Placar formal: ' + esc(o.fs.map(r => r[0] + '-' + r[1]).join(', ')) + '.');
   if (ld) b += note('info', '<b>Ao vivo</b> · sets ' + ld.wa + '×' + ld.wb + (ld.sets.length ? ' · set atual ' + ld.sets[ld.cur].a + '×' + ld.sets[ld.cur].b : ''));
@@ -3143,7 +3314,7 @@ function backupJSON(list) { return JSON.stringify({ app: 'na-praia-arena', v: 1,
 /* ---------- Programação ---------- */
 MODALS.schedule = p => {
   const t = S.ts[p.tid]; const c = t.cfg.sched; const byKey = t.cfg.order === 'chave' && t.cfg.fmt !== 'rr';
-  const b = (p.reorder ? note('warn', 'A ordem dos jogos mudou. Gere os horários de novo para a programação acompanhar a nova ordem.') : '') + '<p class="mut">Distribui os jogos ainda não encerrados pelas quadras, na ordem da tabela (' + (byKey ? 'seguindo as chaves' : 'por fase') + '), sem colocar a mesma dupla em dois jogos no mesmo horário. Jogos do mata-mata só começam depois dos jogos de que dependem.' + (byKey && t.cfg.fmt === 'groups' ? ' Seguindo as chaves, cada grupo joga sempre na mesma quadra: Grupo A na quadra 1, Grupo B na 2, e assim por diante (com mais grupos que quadras, as quadras se repetem).' : '') + '</p><div class="grid2"><label class="fld"><span>Quadras</span><input id="sc_c" type="number" inputmode="numeric" min="1" max="40" value="' + c.courts + '"></label><label class="fld"><span>Primeiro jogo</span><input id="sc_s" type="time" value="' + esc(c.start) + '"></label><label class="fld"><span>Duração de cada jogo (min)</span><input id="sc_d" type="number" inputmode="numeric" min="5" max="300" value="' + c.dur + '"></label></div>' +
+  const b = (p.reorder ? note('warn', 'A ordem dos jogos mudou. Gere os horários de novo para a programação acompanhar a nova ordem.') : '') + '<p class="mut">Distribui os jogos ainda não encerrados pelas quadras, na ordem da tabela (' + (byKey ? 'seguindo as chaves' : 'por fase') + '), sem colocar a mesma dupla em dois jogos no mesmo horário. Jogos do mata-mata só começam depois dos jogos de que dependem.' + (byKey && t.cfg.fmt === 'groups' ? ' Seguindo as chaves, cada grupo joga sempre na mesma quadra: Grupo A na quadra 1, Grupo B na 2, e assim por diante (com mais grupos que quadras, as quadras se repetem).' : '') + (t.cfg.multi ? ' Em vários dias, cada data tem sua própria grade: os horários recomeçam no início de cada dia (o horário marcado na rodada em Ajustes → Dias e rodadas, ou o primeiro jogo abaixo).' : '') + '</p><div class="grid2"><label class="fld"><span>Quadras</span><input id="sc_c" type="number" inputmode="numeric" min="1" max="40" value="' + c.courts + '"></label><label class="fld"><span>Primeiro jogo</span><input id="sc_s" type="time" value="' + esc(c.start) + '"></label><label class="fld"><span>Duração de cada jogo (min)</span><input id="sc_d" type="number" inputmode="numeric" min="5" max="300" value="' + c.dur + '"></label></div>' +
     '<label class="sw"><input id="sc_r" type="checkbox"' + (c.rest ? ' checked' : '') + '><span>Dar pelo menos um horário de descanso entre jogos da mesma dupla</span></label><p class="mut sm">Melhor de 3 sets costuma levar de 40 a 50 minutos; set único de 21, cerca de 25.</p>';
   return sheet('Programação', b, '<button class="btn ghost" data-act="schedClear">' + ic('trash') + 'Limpar horários</button><button class="btn sun" data-act="schedRun">' + ic('clock') + 'Gerar horários</button>');
 };
@@ -3221,7 +3392,7 @@ async function buildImage(p, noLogos) {
   g.strokeStyle = 'rgba(255,255,255,.10)'; g.lineWidth = 8; g.strokeRect(640, -80, 520, 330); g.beginPath(); g.moveTo(900, -80); g.lineTo(900, 250); g.stroke();
   g.fillStyle = '#F5EBD7'; g.beginPath(); g.moveTo(0, H - 220); g.quadraticCurveTo(W / 2, H - 300, W, H - 220); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
   g.textBaseline = 'alphabetic';
-  const sub = [t.cat, dateBR(t.date), t.place].filter(Boolean).join(' · ');
+  const sub = [t.cat, dateSpan(t), t.place].filter(Boolean).join(' · ');
   g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '600 32px ' + BDF; g.fillText(clip(g, sub || 'Vôlei de praia', W - 128), 64, 96);
   fitFont(g, t.name, W - 128, 84, 56, '700', HDF); g.fillStyle = '#fff'; const tl = wrap2(g, t.name, W - 128); tl.forEach((l, i) => g.fillText(l, 64, 180 + i * 82));
   let y = 180 + tl.length * 82 + 30;
@@ -3632,6 +3803,7 @@ SUB.create = f => {
   const ff = FMT_PRESETS.find(x => x.k === fd.get('ffmt')); t.cfg.fin = normFmt((ff || pf).f);
   const sk = String(fd.get('score') || 'cbv'); t.cfg.scoring = Object.assign({ preset: sk }, pickScore(SCORING_PRESETS[sk] || SCORING_PRESETS.cbv));
   const tk = String(fd.get('tb') || 'cbv'); t.cfg.tb = { preset: tk };
+  t.cfg.multi = fd.get('multi') === '1'; t.cfg.every = Number(fd.get('every')) || 7; t.cfg.per = Number(fd.get('per')) || 1;
   t.cfg = normCfg(t.cfg);
   t.pub = pubOn; persist(t, 'Campeonato criado', true); UI.tab = 'duplas'; go(t.id);
 };
@@ -3639,6 +3811,32 @@ CH.newMfmt = el => {
   const fp = FMT_PRESETS.find(x => x.k === el.value); const one = !!fp && normFmt(fp.f).sets === 1; const form = el.form; if (!form) return;
   const sc = form.querySelector('select[name="score"]'); if (sc) Array.from(sc.options).forEach(o => { if (SCORING_PRESETS[o.value]) o.textContent = scoreLabel(o.value, one); });
   const hint = form.querySelector('#nf_one'); if (hint) hint.hidden = !one;
+};
+CH.newMulti = el => {
+  CH.optRadio(el); const form = el.form; if (!form) return; const on = el.value === '1' && el.checked;
+  const box = form.querySelector('#nm_box'), hint = form.querySelector('#nm_hint'), lbl = form.querySelector('#nd_lbl');
+  if (box) box.hidden = !on; if (hint) hint.hidden = !on; if (lbl) lbl.textContent = on ? 'Data da 1ª rodada' : 'Data';
+};
+ACT.multi = el => {
+  const t = curT(); if (!t || !canEdit()) return; const on = el.dataset.k === '1'; if (!!t.cfg.multi === on) return;
+  t.cfg.multi = on; t.cfg = normCfg(t.cfg);
+  if (on) autoCal(t, false);
+  numberMatches(t); persist(t, on ? 'Vários dias' : 'Um dia só'); render();
+};
+ACT.calFill = async () => {
+  const t = curT(); if (!t || !canEdit()) return;
+  const has = stageList(t).some(x => t.cal[x.k] && t.cal[x.k].d);
+  if (has && !(await ask('Preencher as datas de novo?', 'As datas de todas as etapas serão recalculadas a partir de ' + (t.date ? dateBR(t.date) : 'hoje') + ': ' + (EVERY_LABEL[t.cfg.every] || '').toLowerCase() + ', ' + t.cfg.per + ' rodada(s) por dia. Os horários marcados continuam.', 'Preencher datas'))) return;
+  autoCal(t, true); numberMatches(t); persist(t, 'Datas das rodadas'); render();
+};
+CH.calD = el => {
+  const t = curT(); if (!t || !canEdit()) return; const k = el.dataset.k; if (!/^[RK]\d{1,3}$/.test(k)) return;
+  const cur = t.cal[k] || { d: '', h: '' }; const v = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? el.value : '';
+  t.cal[k] = { d: v, h: cur.h || '' }; t.cal = normCal(t.cal); numberMatches(t); persist(t, 'Data da rodada'); render();
+};
+CH.calH = el => {
+  const t = curT(); if (!t || !canEdit()) return; const k = el.dataset.k; if (!/^[RK]\d{1,3}$/.test(k)) return;
+  const cur = t.cal[k] || { d: '', h: '' }; t.cal[k] = { d: cur.d || '', h: parseHM(el.value) === null ? '' : el.value }; t.cal = normCal(t.cal); persist(t, 'Horário da rodada'); render();
 };
 CH.optRadio = el => { $$('.opt', el.form).forEach(o => o.classList.toggle('on', o.contains(el))); };
 SUB.addTeam = f => {
