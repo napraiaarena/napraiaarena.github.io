@@ -490,6 +490,9 @@ button.mode{cursor:pointer}
 .cal-li input[type=date]{width:auto;flex:1 1 150px;max-width:180px;min-height:42px;padding:8px 10px}
 .cal-li input[type=time]{width:auto;flex:0 1 110px;min-height:42px;padding:8px 10px}
 [hidden]{display:none!important}
+.dp-li{cursor:pointer;align-items:flex-start;gap:12px}
+.dp-li input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;margin:2px 0 0;padding:0;accent-color:var(--pri)}
+.dp-list .ghd{margin:14px 0 4px}
 </style>
 </head>
 <body>
@@ -761,7 +764,7 @@ function normRes(r) {
   return { type, sets, out: r.out === 'a' || r.out === 'b' ? r.out : null, pa: r.pa ? str(r.pa, 40) : '', pb: r.pb ? str(r.pb, 40) : '', f: r.f ? normFmt(r.f) : null, at: Number(r.at) || 0 };
 }
 function mkMatch(o) {
-  return Object.assign({ id: newId('m'), ph: 'G', g: '', rd: 1, pos: 0, br: '', a: null, b: null, n: 0, dp: 0, court: '', time: '', res: null, cond: false }, o);
+  return Object.assign({ id: newId('m'), ph: 'G', g: '', rd: 1, pos: 0, br: '', a: null, b: null, n: 0, dp: 0, court: '', time: '', day: '', res: null, cond: false }, o);
 }
 function normMatch(m) {
   m = m && typeof m === 'object' ? m : {};
@@ -770,7 +773,7 @@ function normMatch(m) {
     id: str(m.id, 40) || newId('m'), ph, g: str(m.g, 4), rd: clampInt(m.rd, 0, 999, 1), pos: clampInt(m.pos, 0, 9999, 0),
     br: ph === 'K' ? (['W', 'L', 'P3', 'GF', 'GF2'].includes(m.br) ? m.br : 'W') : '',
     a: normSlot(m.a), b: normSlot(m.b), n: clampInt(m.n, 0, 99999, 0), dp: clampInt(m.dp, 0, 9999, 0),
-    court: str(m.court, 24), time: str(m.time, 16), res: normRes(m.res), cond: !!m.cond
+    court: str(m.court, 24), time: str(m.time, 16), day: validISO(m.day) ? String(m.day) : '', res: normRes(m.res), cond: !!m.cond
   };
 }
 function normTeam(x) {
@@ -801,7 +804,8 @@ function normT(raw) {
     bkn: clampInt(r.bkn, 0, 1e9, 0), bkAt: Number(r.bkAt) || 0, rev: clampInt(r.rev, 0, 1e12, 0),
     createdAt: Number(r.createdAt) || Date.now(), updatedAt: Number(r.updatedAt) || 0, sample: !!r.sample, pub: !r.sample && r.pub !== false,
     rules: { text: str(r.rules && r.rules.text, 20000), official: !(r.rules && r.rules.official === false) },
-    cal: normCal(r.cal)
+    cal: normCal(r.cal), dayh: normDayH(r.dayh),
+    eds: Array.isArray(r.eds) ? Array.from(new Set(r.eds.map(String).filter(x => /^[A-Za-z0-9_-]{6,64}$/.test(x)))).slice(0, 30) : []
   };
   const seen = new Set();
   (Array.isArray(r.teams) ? r.teams.slice(0, 256) : []).forEach(x => { const tm = normTeam(x); if (seen.has(tm.id)) tm.id = newId('d'); seen.add(tm.id); t.teams.push(tm); });
@@ -1118,7 +1122,7 @@ function playOrder(t) {
   const koRank = new Map();
   if (chave) koChaveOrder(t, t.matches.filter(m => m.ph === 'K')).forEach((m, i) => koRank.set(m.id, i));
   const multi = !!(t.cfg && t.cfg.multi);
-  const day = m => { if (!multi) return 0; const c = t.cal && t.cal[stageKey(t, m)]; const n = c && c.d ? dayNum(c.d) : NaN; return Number.isFinite(n) ? n : 1e9; };
+  const day = m => { if (!multi) return 0; const n = dayNum(matchDate(t, m)); return Number.isFinite(n) ? n : 1e9; };
   const key0 = m => {
     if (m.ph === 'K') return chave ? [1, koRank.has(m.id) ? koRank.get(m.id) : 1e6, 0, 0, 0] : [1, m.dp * 10 + (m.br === 'P3' ? -1 : 0), br[m.br] || 0, m.rd, m.pos];
     const g = gi.has(m.g) ? gi.get(m.g) : 0;
@@ -1400,12 +1404,9 @@ function autoSchedule(t, opt) {
   const gi = new Map((t.groups || []).map((g, i) => [g.id, i]));
   const order = playOrder(t);
   /* Em vários dias, cada data tem sua própria grade, começando no horário da rodada (ou no horário geral). */
-  const calOf = m => (multi && t.cal && t.cal[stageKey(t, m)]) || null;
-  const dateOf = m => { const c = calOf(m); return c && c.d ? c.d : ''; };
-  const hOf = m => { const c = calOf(m); return c ? parseHM(c.h) : null; };
+  const dateOf = m => multi ? matchDate(t, m) : '';
   const B = new Map();
-  order.forEach(m => { const d = dateOf(m); const h = hOf(m); if (!B.has(d)) B.set(d, { used: [], slotT: [], floor: {}, start: null }); const b = B.get(d); if (h !== null && (b.start === null || h < b.start)) b.start = h; });
-  B.forEach(b => { if (b.start === null) b.start = start; });
+  order.forEach(m => { const d = dateOf(m); if (!B.has(d)) { const h = d && t.dayh ? parseHM(t.dayh[d]) : null; B.set(d, { used: [], slotT: [], floor: {}, start: h !== null ? h : start }); } });
   const ms = new Map(); let count = 0;
   const busy = (b, s, tm) => !!(b.slotT[s] && tm.some(x => b.slotT[s].has(x)));
   const freeCourt = (b, s, pc) => { const u = b.used[s]; if (pc) return u && u.has(pc) ? 0 : pc; for (let c = 1; c <= courts; c++) if (!u || !u.has(c)) return c; return 0; };
@@ -1417,8 +1418,7 @@ function autoSchedule(t, opt) {
   for (const m of order) {
     const st = R.state(m);
     if (st === 'bye' || st === 'done' || st === 'void') continue;
-    const b = B.get(dateOf(m)); const h = hOf(m);
-    const minS = h !== null ? Math.max(0, Math.ceil((h - b.start) / dur)) : 0;
+    const b = B.get(dateOf(m)); const minS = 0;
     const fk = chave && m.ph === 'G' ? 'g' + m.g : '*';
     const pc = chave && m.ph === 'G' && gi.has(m.g) ? (gi.get(m.g) % courts) + 1 : 0;
     const d = deps(m, b); let s = Math.max(minS, b.floor[fk] || 0, d.length ? Math.max.apply(null, d) + 1 : 0);
@@ -1441,6 +1441,12 @@ function addDays(iso, n) { const d = dayNum(iso); return Number.isFinite(d) ? is
 function weekday(iso) { const d = dayNum(iso); return Number.isFinite(d) ? WD[((d + 4) % 7 + 7) % 7] : ''; }
 function dateShort(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : ''; }
 function dateDay(iso) { return iso ? weekday(iso) + ', ' + dateShort(iso) : ''; }
+function validISO(v) { const s = String(v || ''); return /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(dayNum(s)) && isoOfDay(dayNum(s)) === s; }
+function normDayH(c) {
+  const o = {}; if (!c || typeof c !== 'object' || Array.isArray(c)) return o;
+  Object.keys(c).slice(0, 300).forEach(d => { const hm = parseHM(c[d]); if (validISO(d) && hm !== null) o[d] = String(Math.floor(hm / 60)).padStart(2, '0') + ':' + String(hm % 60).padStart(2, '0'); });
+  return o;
+}
 function normCal(c) {
   const o = {}; if (!c || typeof c !== 'object' || Array.isArray(c)) return o;
   Object.keys(c).slice(0, 300).forEach(k => {
@@ -1490,9 +1496,22 @@ function autoCal(t, force) {
   list.forEach((st, i) => { const cur = t.cal[st.k]; if (!force && cur && cur.d) return; t.cal[st.k] = { d: addDays(base, Math.floor(i / per) * every), h: cur && cur.h || '' }; changed++; });
   return changed;
 }
-function afterStructure(t) { numberMatches(t); if (t.cfg.multi && autoCal(t, false)) numberMatches(t); }
-function matchDate(t, m) { if (!t.cfg.multi) return t.date || ''; const c = t.cal && t.cal[stageKey(t, m)]; return c && c.d ? c.d : ''; }
-function calDates(t) { const s = new Set(); stageList(t).forEach(x => { const c = t.cal && t.cal[x.k]; if (c && c.d) s.add(c.d); }); return Array.from(s).sort(); }
+function afterStructure(t) { numberMatches(t); }
+/* Data do jogo: a própria (quando marcada) ou a da rodada. */
+function matchDate(t, m) { if (!t.cfg.multi) return t.date || ''; if (m.day) return m.day; const c = t.cal && t.cal[stageKey(t, m)]; return c && c.d ? c.d : ''; }
+/* Dias de jogos: cada data com seus jogos e etapas (inclui fases do mata-mata ainda não geradas). */
+function dayPlan(t) {
+  const R = resolver(t); const SL = stageList(t); const idx = new Map(SL.map((s, i) => [s.k, i])); const total = new Map(SL.map(s => [s.k, s.n]));
+  const map = new Map(); const get = d => { if (!map.has(d)) map.set(d, { d, n: 0, ids: [], per: new Map() }); return map.get(d); };
+  t.matches.forEach(m => { const st = R.state(m); if (st === 'bye' || st === 'void') return; const x = get(matchDate(t, m)); x.n++; x.ids.push(m.id); const k = stageKey(t, m); x.per.set(k, (x.per.get(k) || 0) + 1); });
+  SL.filter(s => s.plan).forEach(s => { const c = t.cal && t.cal[s.k]; const x = get(c && c.d || ''); x.n += s.n; x.per.set(s.k, (x.per.get(s.k) || 0) + s.n); });
+  return Array.from(map.values()).sort((a, b) => (a.d ? 0 : 1) - (b.d ? 0 : 1) || a.d.localeCompare(b.d)).map(x => {
+    const ks = Array.from(x.per.keys()).sort((a, b) => (idx.has(a) ? idx.get(a) : 999) - (idx.has(b) ? idx.get(b) : 999));
+    const labels = ks.map(k => { const s = SL[idx.get(k)]; if (!s) return ''; return x.per.get(k) < (total.get(k) || 0) ? 'parte da ' + s.label : s.label; }).filter(Boolean);
+    return { d: x.d, n: x.n, ids: x.ids, labels, h: x.d && t.dayh && t.dayh[x.d] || '' };
+  });
+}
+function calDates(t) { return t.cfg.multi ? dayPlan(t).filter(x => x.d).map(x => x.d) : (t.date ? [t.date] : []); }
 function dateSpan(t) {
   if (!t.cfg.multi) return t.date ? dateBR(t.date) : '';
   const ds = calDates(t); if (!ds.length) return t.date ? dateBR(t.date) : '';
@@ -1501,7 +1520,7 @@ function dateSpan(t) {
   return (a.slice(0, 4) === b.slice(0, 4) ? dateShort(a) : dateBR(a)) + ' a ' + dateBR(b);
 }
 function calLines(t) {
-  return stageList(t).map(st => { const c = t.cal && t.cal[st.k]; return c && c.d ? st.label.charAt(0).toUpperCase() + st.label.slice(1) + ': ' + dateDay(c.d) + (c.h ? ', a partir das ' + c.h : '') : ''; }).filter(Boolean);
+  return dayPlan(t).filter(x => x.d).map(x => { const dd = dateDay(x.d); return dd.charAt(0).toUpperCase() + dd.slice(1) + (x.h ? ', a partir das ' + x.h : '') + ': ' + x.labels.join(', ') + ' (' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + ')'; });
 }
 
 /* ---------- Placar ao vivo (súmula) ---------- */
@@ -1702,7 +1721,7 @@ function rulesTemplate(t) {
   const pf = phaseFormats(t);
   L.push('🔸 Sistema de disputa');
   fmtSentences(t).forEach(x => L.push('• ' + x));
-  if (c.multi) { const cl = calLines(t); L.push(cl.length ? '• Campeonato em vários dias, por rodadas:' : '• Campeonato em vários dias, por rodadas. As datas de cada rodada serão divulgadas aqui.'); cl.forEach(x => L.push('• ' + x + '.')); if (c.fmt === 'groups' || c.fmt === 'rr') L.push('• A classificação soma os resultados de todas as rodadas.'); }
+  if (c.multi) { const cl = calLines(t); L.push(cl.length ? '• Campeonato em vários dias:' : '• Campeonato em vários dias. As datas dos jogos serão divulgadas aqui.'); cl.forEach(x => L.push('• ' + x + '.')); if (c.fmt === 'groups' || c.fmt === 'rr') L.push('• A classificação soma os resultados de todas as rodadas.'); }
   if (c.fmt === 'groups') {
     L.push('• ' + (c.g.n === 1 ? 'Grupo único' : c.g.n + ' grupos') + ': dentro de cada grupo, todas as duplas se enfrentam.');
     L.push(c.g.geral ? '• Avançam as ' + c.g.k + ' melhores duplas na classificação geral (somando todos os grupos).' : '• Classificam-se as ' + c.g.q + ' melhores de cada grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '') + '.');
@@ -1857,7 +1876,10 @@ const PUBLIC_URL = SITE ? siteUrl() : 'https://claude.ai/artifact/HBP3qxvHPacgUh
 function siteUrl() { try { return (location.origin + location.pathname).replace(/index\.html$/, ''); } catch (e) { return ''; } }
 const STANDALONE = !SITE && location.protocol === 'file:';
 function pubList() { return Object.values(S.ts).filter(t => t.pub); }
-const canEdit = () => isAdmin() && !UI.preview;
+/* No site: o dono (ADMIN_UID) faz tudo; ajudantes podem ter todos os campeonatos ("all") ou só os seus ("own", lista eds). */
+function isOwnerUser() { return SITE ? !!(S.mode === 'owner' && S.me && S.me.role === 'owner') : S.mode === 'owner' || S.mode === 'local'; }
+function canEditT(t) { if (!SITE || !S.me) return true; if (S.me.role === 'owner' || S.me.role === 'all') return true; return !!(t && (t.eds || []).indexOf(S.me.uid) >= 0); }
+const canEdit = () => isAdmin() && !UI.preview && !(SITE && S.me && S.me.temp) && (UI.route !== 't' || canEditT(S.ts[UI.tid]));
 const simpleView = () => UI.preview || (!canEdit() && !UI.full);
 const LS = {
   get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
@@ -1917,6 +1939,7 @@ function backup(t, label, force) {
   if (S.mode === 'owner') { const id = t.id + '-' + (t.bkn % BK_SLOTS); queueWrite('b:' + id, () => S.db.doc('bk/' + id).set(snap), 1500); }
 }
 function persist(t, label, force) {
+  if (SITE && S.me && S.me.role !== 'owner' && !S.ts[t.id]) t.eds = Array.from(new Set((t.eds || []).concat(S.me.uid)));
   t.rev = (t.rev || 0) + 1; t.updatedAt = Date.now(); S.ts[t.id] = t;
   if (t.stage === 'setup' && UI.draft && UI.draft.tid === t.id && !UI.anim) { UI.draft = null; UI.sel = null; }
   if (JSON.stringify(t).length > 240000) { toast('Este campeonato ficou grande demais para salvar. Reduza o número de jogos ou remova logos.', 'err'); return; }
@@ -2062,6 +2085,7 @@ function fbErr(e) {
 function fbEnc(o) {
   const d = { j: JSON.stringify(o), u: Date.now() };
   if (o && typeof o.pub === 'boolean') d.pub = o.pub;
+  if (o && Array.isArray(o.eds)) d.eds = o.eds.slice();
   if (o && typeof o.rev === 'number') d.rev = o.rev;
   if (o && typeof o.at === 'number') d.at = o.at;
   return d;
@@ -2100,7 +2124,7 @@ async function loadFirebase() {
   const A = r[0], FS = r[1], AU = r[2];
   const app = A.initializeApp(FB_CONFIG);
   const auth = AU.getAuth(app); try { auth.languageCode = 'pt-BR'; } catch (e) { /* idioma padrão */ }
-  return { db: FS.getFirestore(app), auth, doc: FS.doc, collection: FS.collection, query: FS.query, where: FS.where, orderBy: FS.orderBy, limit: FS.limit, onSnapshot: FS.onSnapshot, setDoc: FS.setDoc, deleteDoc: FS.deleteDoc, getDoc: FS.getDoc, getDocs: FS.getDocs, onAuthStateChanged: AU.onAuthStateChanged, signInWithEmailAndPassword: AU.signInWithEmailAndPassword, signOut: AU.signOut, sendPasswordResetEmail: AU.sendPasswordResetEmail };
+  return { A, AU, db: FS.getFirestore(app), auth, doc: FS.doc, collection: FS.collection, query: FS.query, where: FS.where, orderBy: FS.orderBy, limit: FS.limit, onSnapshot: FS.onSnapshot, setDoc: FS.setDoc, deleteDoc: FS.deleteDoc, getDoc: FS.getDoc, getDocs: FS.getDocs, onAuthStateChanged: AU.onAuthStateChanged, signInWithEmailAndPassword: AU.signInWithEmailAndPassword, signOut: AU.signOut, sendPasswordResetEmail: AU.sendPasswordResetEmail };
 }
 async function bootSite() {
   let F = null;
@@ -2109,25 +2133,30 @@ async function bootSite() {
   S.fb = F; S.db = fbDb(F);
   S.loadTimer = setTimeout(() => { if (!S.loaded) { S.note = 'Não foi possível carregar os dados agora. Verifique a conexão; a página continua tentando.'; render(); } }, 12000);
   F.onAuthStateChanged(F.auth, async u => {
-    if (u && !(await adminUid(u.uid))) { F.signOut(F.auth).catch(() => { /* já saiu */ }); return; }
+    const me = u ? await staffOf(u) : null;
+    if (u && !me) { F.signOut(F.auth).catch(() => { /* já saiu */ }); return; }
     const was = S.mode;
-    S.mode = u ? 'owner' : 'viewer'; S.auth = u ? { user: u.email || 'organizador' } : null; S.authLoaded = true;
+    S.mode = u ? 'owner' : 'viewer'; S.me = me; S.auth = u ? { user: me.name || u.email || 'organizador' } : null; S.authLoaded = true;
     if (was !== S.mode) { if (S.mode === 'owner') { UI.preview = false; UI.full = false; } render(); }
+    if (me && me.temp && !(UI.modal && UI.modal.kind === 'newpw')) { closeAllModals(); openModal('newpw', {}); }
   });
 }
-/* Organizadores: o dono (ADMIN_UID) e quem tiver um documento admins/<UID> no Firestore. */
-const ADM_OK = {};
-async function adminUid(uid) {
-  if (!uid) return false;
-  if (uid === ADMIN_UID) return true;
-  if (uid in ADM_OK) return ADM_OK[uid];
-  const F = S.fb; if (!F) return false;
+/* Organizadores: o dono (ADMIN_UID) e quem tiver um documento admins/<UID> no Firestore
+   ({ name, user, all, temp }: "all" = todos os campeonatos; "temp" = ainda com senha temporária). */
+async function staffOf(u) {
+  if (!u || !u.uid) return null;
+  if (u.uid === ADMIN_UID) return { uid: u.uid, role: 'owner', name: u.email || 'organizador', temp: false };
+  const F = S.fb; if (!F) return null;
   for (let i = 0; i < 3; i++) {
-    try { const snap = await F.getDoc(F.doc(F.db, 'admins/' + uid)); ADM_OK[uid] = !!snap.exists(); return ADM_OK[uid]; }
-    catch (e) { const c = String(e && e.code || ''); if (/permission/.test(c)) { ADM_OK[uid] = false; return false; } await sleep(800); }
+    try {
+      const snap = await F.getDoc(F.doc(F.db, 'admins/' + u.uid)); if (!snap.exists()) return null;
+      const d = snap.data() || {};
+      return { uid: u.uid, role: d.all === false ? 'own' : 'all', name: String(d.name || d.nome || d.user || u.email || 'organizador').slice(0, 60), user: String(d.user || ''), temp: d.temp === true };
+    } catch (e) { const c = String(e && e.code || ''); if (/permission/.test(c)) return null; await sleep(800); }
   }
-  return false;
+  return null;
 }
+async function adminUid(uid) { return !!(await staffOf({ uid })); }
 /* Assinaturas do site: o organizador acompanha tudo; o público só o que está publicado,
    e dentro de um campeonato recebe só as mudanças dele (economiza a cota grátis). */
 const SUBS = { key: '', off: [], listed: false };
@@ -2226,7 +2255,7 @@ function softRender(liveOnly) {
   softTimer = setTimeout(() => {
     if (UI.anim) return;
     const m = UI.modal;
-    const editing = m && ['result', 'team', 'bulk', 'spons', 'news', 'schedule', 'confirm', 'backups', 'image', 'share', 'rules', 'login'].includes(m.kind);
+    const editing = m && ['result', 'team', 'bulk', 'spons', 'news', 'schedule', 'confirm', 'backups', 'image', 'share', 'rules', 'login', 'days', 'match'].includes(m.kind);
     if (!(liveOnly && m && m.kind === 'live' && canEdit())) render();
     if (m && !editing && !(m.kind === 'live' && canEdit())) drawModal();
   }, 60);
@@ -2276,6 +2305,8 @@ function viewHome() {
   } else {
     h += '<div class="grid3">' + items.map(x => tcard(x)).join('') + '</div>';
   }
+  if (SITE && canEdit() && isOwnerUser()) h += '<div class="card"><header>' + ic('users') + '<h3>Organizadores</h3></header><p class="mut sm" style="margin-bottom:12px">Dê acesso a outras pessoas com usuário e senha temporária, sem precisar de e-mail. Elas criam e gerenciam campeonatos; só você cria e remove acessos.</p><div class="row"><button class="btn soft" data-act="access">' + ic('users') + 'Gerenciar acessos</button></div></div>';
+  if (SITE && canEdit() && S.me && S.me.role !== 'owner') h += '<p class="mut sm" style="margin:0 0 14px">Conectado como <b>' + esc(S.me.name) + '</b> · ' + (S.me.role === 'all' ? 'pode gerenciar todos os campeonatos' : 'pode gerenciar os campeonatos que criar e os liberados para você') + '.</p>';
   if (canEdit()) h += '<div class="card"><header>' + ic('shield') + '<h3>Backups e arquivos</h3></header><p class="mut sm" style="margin-bottom:12px">' + (S.mode === 'owner' ? 'Tudo é salvo na nuvem a cada alteração, com cópias automáticas a cada 3 minutos e antes de passos importantes. Uma cópia extra fica neste aparelho.' : 'Os dados ficam neste navegador, com cópias automáticas. Baixe um backup para guardar fora daqui.') + '</p><div class="row"><button class="btn soft" data-act="backups">' + ic('refresh') + 'Restaurar cópias</button><button class="btn ghost" data-act="exportAll">' + ic('download') + 'Baixar backup (.json)</button><label class="btn ghost">' + ic('upload') + 'Importar backup<input type="file" accept=".json,application/json" data-ch="importFile" hidden></label>' + (items.length ? '<button class="btn ghost" data-act="sample">' + ic('play') + 'Criar exemplo</button>' : '') + (S.mode === 'owner' && S.auth ? '<button class="btn ghost" data-act="logout">' + ic('lock') + 'Sair da área do organizador</button>' : '') + '</div></div>';
   if (S.mode === 'owner' && !isAdmin()) h += '<div class="s-foot"><span>Você está vendo a página do público.</span><button type="button" class="link" data-act="login">' + ic('lock') + 'Área do organizador</button></div>';
   else if (SITE && S.mode === 'viewer') h += '<div class="s-foot"><span class="sp"></span><button type="button" class="link" data-act="login">' + ic('lock') + 'Área do organizador</button></div>';
@@ -2288,7 +2319,7 @@ function tcard(x) {
   const cov = x.live ? 'live' : x.fin ? 'fin' : setup ? 'setup' : '';
   const meta = [dateSpan(t) ? '<span>' + esc(dateSpan(t)) + '</span>' : '', t.place ? '<span>' + esc(t.place) + '</span>' : '', t.cat ? '<span>' + esc(t.cat) + '</span>' : ''].filter(Boolean).join('');
   return '<a class="tc" href="#' + esc(t.id) + '"><span class="tc-cov ' + cov + '">' + ic(x.fin ? 'trophy' : x.live ? 'ball' : setup ? 'users' : 'bracket') + '</span><div>' +
-    '<div class="tc-foot" style="margin:0 0 6px">' + (canEdit() && !t.pub ? '<span class="chip">' + ic('lock') + 'Oculto</span>' : '') + (x.live ? '<span class="chip live"><span class="dot"></span>' + x.live + ' ao vivo</span>' : '') + '<span class="chip ' + (x.fin ? 'sun' : 'pri') + '">' + esc(st) + '</span>' + (t.sample ? '<span class="chip">Exemplo</span>' : '') + '</div>' +
+    '<div class="tc-foot" style="margin:0 0 6px">' + (canEdit() && !t.pub ? '<span class="chip">' + ic('lock') + 'Oculto</span>' : '') + (canEdit() && !canEditT(t) ? '<span class="chip">' + ic('eye') + 'Só leitura</span>' : '') + (x.live ? '<span class="chip live"><span class="dot"></span>' + x.live + ' ao vivo</span>' : '') + '<span class="chip ' + (x.fin ? 'sun' : 'pri') + '">' + esc(st) + '</span>' + (t.sample ? '<span class="chip">Exemplo</span>' : '') + '</div>' +
     '<h3>' + esc(t.name) + '</h3>' + (meta ? '<div class="tc-meta">' + meta + '</div>' : '') +
     (x.p.total ? '<div class="tc-prog"><div class="bar" aria-label="' + pct + '% dos jogos"><i style="width:' + pct + '%"></i></div><span>' + x.p.done + '/' + x.p.total + ' jogos</span></div>' : '<div class="tc-prog"><span>' + t.teams.length + ' duplas · ' + esc(FORMAT_LABEL[t.cfg.fmt]) + '</span></div>') +
     (ch ? '<div class="champ" style="margin-top:10px">' + ic('trophy') + '<span>' + tn(t, ch) + '</span></div>' : '') + '</div></a>';
@@ -2330,9 +2361,8 @@ function viewNew() {
     '<div class="grid2"><label class="fld"><span>Categoria</span><input name="cat" list="cats" maxlength="40" placeholder="Masculino, Feminino, Misto…"><datalist id="cats">' + CATS.map(c => '<option value="' + c + '">').join('') + '</datalist></label><label class="fld"><span id="nd_lbl">Data</span><input type="date" name="date" value="' + todayISO() + '"></label></div>' +
     '<label class="fld"><span>Local</span><input name="place" maxlength="80" placeholder="Ex.: Na Praia Arena" value="Na Praia Arena"></label>' +
     '<label class="sw"><input type="checkbox" name="pub" checked><span>Mostrar na página do público</span></label></div>' +
-    '<div class="card stack"><header>' + ic('cal') + '<h3>Dias</h3></header>' + [['0', 'Um dia só', 'Todos os jogos no mesmo dia.'], ['1', 'Vários dias, com rodadas', 'Cada rodada em uma data (ex.: uma por semana). A classificação soma todas as rodadas.']].map((x, i) => '<label class="opt' + (i === 0 ? ' on' : '') + '"><input class="vh" type="radio" name="multi" value="' + x[0] + '"' + (i === 0 ? ' checked' : '') + ' data-ch="newMulti"><span class="oi">' + ic('cal') + '</span><span><b>' + x[1] + '</b><br><span class="mut sm">' + x[2] + '</span></span></label>').join('') +
-    '<div class="grid2" id="nm_box" hidden><label class="fld"><span>Dias de jogos</span><select name="every">' + EVERY.map(v => '<option value="' + v + '"' + (v === 7 ? ' selected' : '') + '>' + EVERY_LABEL[v] + '</option>').join('') + '</select></label><label class="fld"><span>Rodadas por dia</span><select name="per">' + [1, 2, 3, 4, 5, 6].map(v => '<option value="' + v + '">' + v + (v === 1 ? ' rodada' : ' rodadas') + '</option>').join('') + '</select></label></div>' +
-    '<p class="mut sm" id="nm_hint" hidden>As datas de cada rodada são preenchidas sozinhas no sorteio, a partir da data acima. Dá para mudar cada uma em Ajustes → Dias e rodadas.</p></div>' +
+    '<div class="card stack"><header>' + ic('cal') + '<h3>Dias</h3></header>' + [['0', 'Um dia só', 'Todos os jogos no mesmo dia.'], ['1', 'Vários dias', 'Você escolhe a data de cada rodada ou de cada jogo. A classificação soma todos os dias.']].map((x, i) => '<label class="opt' + (i === 0 ? ' on' : '') + '"><input class="vh" type="radio" name="multi" value="' + x[0] + '"' + (i === 0 ? ' checked' : '') + ' data-ch="newMulti"><span class="oi">' + ic('cal') + '</span><span><b>' + x[1] + '</b><br><span class="mut sm">' + x[2] + '</span></span></label>').join('') +
+    '<p class="mut sm" id="nm_hint" hidden>Depois do sorteio, você escolhe a data de cada rodada ou de jogos avulsos: um dia pode ter só alguns jogos. Fica em Jogos → Datas.</p></div>' +
     '<div class="card stack"><header>' + ic('bracket') + '<h3>Formato</h3></header>' + fmts.map((f, i) => '<label class="opt' + (i === 0 ? ' on' : '') + '"><input class="vh" type="radio" name="fmt" value="' + f[0] + '"' + (i === 0 ? ' checked' : '') + ' data-ch="optRadio"><span class="oi">' + ic(f[3]) + '</span><span><b>' + f[1] + '</b><br><span class="mut sm">' + f[2] + '</span></span></label>').join('') + '</div>' +
     '<div class="card stack"><header>' + ic('ball') + '<h3>Regras</h3></header><label class="fld"><span>Formato das partidas</span><select name="mfmt" data-ch="newMfmt">' + fmtOptions('s21') + '</select></label>' +
     '<label class="fld"><span>Formato da final</span><select name="ffmt"><option value="same">Igual às outras partidas</option>' + FMT_PRESETS.map(p => '<option value="' + p.k + '">' + esc(p.label) + '</option>').join('') + '</select></label>' +
@@ -2374,7 +2404,8 @@ function heroHTML(t, R, compact) {
   h += '<h1>' + esc(t.name) + '</h1>';
   const meta = [];
   if (t.cat) meta.push('<span>' + ic('users') + esc(t.cat) + '</span>');
-  if (dateSpan(t)) meta.push('<span>' + ic('cal') + esc(dateSpan(t)) + (t.cfg.multi ? ' · ' + stageList(t).length + ' etapas' : '') + '</span>');
+  const ndays = t.cfg.multi ? dayPlan(t).filter(x => x.d).length : 0;
+  if (dateSpan(t)) meta.push('<span>' + ic('cal') + esc(dateSpan(t)) + (ndays > 1 ? ' · ' + ndays + ' dias' : '') + '</span>');
   else if (t.cfg.multi) meta.push('<span>' + ic('cal') + 'Vários dias</span>');
   if (t.place) meta.push('<span>' + ic('pin') + esc(t.place) + '</span>');
   if (!compact) meta.push('<span>' + ic('bracket') + esc(FMT_SHORT[t.cfg.fmt]) + ' · ' + esc(fmtShort(t.cfg.fmt === 'se' || t.cfg.fmt === 'de' ? t.cfg.ko : t.cfg.match)) + '</span>');
@@ -2463,19 +2494,23 @@ function secH(title, icon, extra) { return '<div class="sec-h">' + (icon ? ic(ic
 function moreLink(k, label) { return '<button type="button" class="link" data-act="tab" data-k="' + k + '">' + label + ic('next') + '</button>'; }
 
 /* ---------- Linha de jogo ---------- */
+function dayStatus(t, R, ids) {
+  let n = 0, done = 0, live = 0; ids.forEach(id => { const m = R.byId.get(id); if (!m) return; const s = R.state(m); n++; if (s === 'done') done++; else if (s === 'ready' && liveOf(t, m)) live++; });
+  return { n, done, live };
+}
 function calCard(t, R) {
-  const SL = stageList(t); if (!SL.length) return '';
-  const st = new Map(); t.matches.forEach(m => { const s = R.state(m); if (s === 'bye' || s === 'void') return; const k = stageKey(t, m); const x = st.get(k) || { done: 0, n: 0, live: 0 }; x.n++; if (s === 'done') x.done++; if (s === 'ready' && liveOf(t, m)) x.live++; st.set(k, x); });
+  const DP = dayPlan(t); if (!DP.length || !DP.some(x => x.d)) return '';
   let nextDone = false;
-  const rows = SL.map(x => {
-    const c = t.cal[x.k] || {}; const s = st.get(x.k); let chip = '';
-    if (s && s.n && s.done === s.n) chip = '<span class="chip">Encerrada</span>';
-    else if (s && (s.done || s.live)) { chip = '<span class="chip live">Em andamento</span>'; nextDone = true; }
-    else if (!nextDone) { chip = '<span class="chip pri">Próxima</span>'; nextDone = true; }
-    const lb = x.label.charAt(0).toUpperCase() + x.label.slice(1);
-    return '<div class="li"><span class="seed">' + ic('cal') + '</span><span class="nm">' + esc(lb) + '<br><span class="mut sm">' + esc(c.d ? dateDay(c.d) + (c.h ? ' · ' + c.h : '') : 'Data a definir') + ' · ' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + '</span></span>' + chip + '</div>';
+  const rows = DP.map(x => {
+    const s = dayStatus(t, R, x.ids); let chip = '';
+    if (s.n && s.done === s.n && x.n === s.n) chip = '<span class="chip">Encerrado</span>';
+    else if (s.done || s.live) { chip = '<span class="chip live">Em andamento</span>'; nextDone = true; }
+    else if (!nextDone && x.d) { chip = '<span class="chip pri">Próximo</span>'; nextDone = true; }
+    const dd = x.d ? dateDay(x.d) : 'Data a definir';
+    return '<div class="li"><span class="seed">' + ic('cal') + '</span><span class="nm">' + esc(dd.charAt(0).toUpperCase() + dd.slice(1)) + (x.h ? ' <span class="mut sm">· ' + esc(x.h) + '</span>' : '') + '<br><span class="mut sm">' + esc(x.labels.join(', ')) + ' · ' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + '</span></span>' + chip + '</div>';
   });
-  return '<div class="sec card"><header>' + ic('cal') + '<h3>Calendário</h3><span class="sp"></span><span class="chip">' + SL.length + ' etapas</span></header><div class="list">' + rows.join('') + '</div></div>';
+  const nd = DP.filter(x => x.d).length;
+  return '<div class="sec card"><header>' + ic('cal') + '<h3>Calendário</h3><span class="sp"></span><span class="chip">' + nd + (nd === 1 ? ' dia' : ' dias') + '</span></header><div class="list">' + rows.join('') + '</div></div>';
 }
 function slotLabel(t, m, side, R) {
   const s = side === 'a' ? m.a : m.b; if (!s) return 'A definir';
@@ -2619,7 +2654,7 @@ function tabJogos(t, R) {
     if (q) { const p = R.part(m); const hay = fold(teamName(t, p[0], tm) + ' ' + teamName(t, p[1], tm) + ' j' + m.n); if (!hay.includes(q)) return false; }
     return true;
   });
-  let h = tabHead('Jogos', canEdit() ? '<button class="btn ghost sm" data-act="schedule">' + ic('clock') + 'Programação</button><button class="btn ghost sm icon" data-act="share" data-k="prox" aria-label="Próximos jogos para o WhatsApp" title="Próximos jogos para o WhatsApp">' + ic('msg') + '</button>' : '<button class="btn ghost sm" data-act="share" data-k="prox">' + ic('msg') + 'WhatsApp</button>', list.length);
+  let h = tabHead('Jogos', canEdit() ? (t.cfg.multi ? '<button class="btn ghost sm" data-act="daysPick">' + ic('cal') + 'Datas</button>' : '') + '<button class="btn ghost sm" data-act="schedule">' + ic('clock') + 'Programação</button><button class="btn ghost sm icon" data-act="share" data-k="prox" aria-label="Próximos jogos para o WhatsApp" title="Próximos jogos para o WhatsApp">' + ic('msg') + '</button>' : '<button class="btn ghost sm" data-act="share" data-k="prox">' + ic('msg') + 'WhatsApp</button>', list.length);
   if (canEdit() && t.cfg.fmt !== 'rr') h += orderBox(t);
   h += '<div class="filters"><div class="search">' + ic('search') + '<input id="q" type="search" placeholder="Buscar dupla ou número do jogo" value="' + esc(UI.f.q) + '" data-in="q" aria-label="Buscar dupla ou jogo"></div>' +
     (phs.length > 2 ? '<div class="chips" data-keep="chips1">' + phs.map(x => '<button type="button" class="chipb' + (UI.f.ph === x[0] ? ' on' : '') + '" data-act="fph" data-k="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '') +
@@ -2627,8 +2662,9 @@ function tabJogos(t, R) {
   if (canEdit() && !t.matches.some(m => m.time)) h += note('info', 'Defina quadras e horários de todos os jogos de uma vez em <b>Programação</b>.') + '<div style="height:14px"></div>';
   if (!list.length) return h + '<div class="card empty"><p class="mut">Nenhum jogo com esses filtros.</p></div>';
   const multi = !!t.cfg.multi; const SL = multi ? stageList(t) : []; const slab = new Map(SL.map(x => [x.k, x.label]));
-  if (multi && canEdit()) { const miss = SL.filter(x => !(t.cal[x.k] && t.cal[x.k].d)).length; if (miss) h += note('warn', miss + ' etapa(s) sem data. Defina as datas em <b>Ajustes → Dias e rodadas</b>.') + '<div style="height:14px"></div>'; }
-  const dayHead = d => { if (!d) return 'Sem data definida'; const ks = SL.filter(x => t.cal[x.k] && t.cal[x.k].d === d).map(x => x.label); const lb = dateDay(d); return lb.charAt(0).toUpperCase() + lb.slice(1) + (ks.length ? ' · ' + ks.join(', ') : ''); };
+  const DP = multi ? dayPlan(t) : []; const dpm = new Map(DP.map(x => [x.d, x]));
+  if (multi && canEdit()) { const nd = dpm.get(''); if (nd && nd.n) h += note('warn', nd.n + ' jogo(s) sem data. Toque em <b>Datas</b> para escolher o dia de cada jogo ou de rodadas inteiras.') + '<div style="height:14px"></div>'; }
+  const dayHead = d => { if (!d) return 'Sem data definida'; const x = dpm.get(d); const lb = dateDay(d); return lb.charAt(0).toUpperCase() + lb.slice(1) + (x && x.h ? ' · ' + x.h : '') + (x && x.labels.length ? ' · ' + x.labels.join(', ') : ''); };
   const secOf = m => {
     if (multi) return dayHead(matchDate(t, m));
     if (m.ph === 'K') return chave ? (t.cfg.fmt === 'groups' ? 'Mata-mata · seguindo a chave' : 'Seguindo a chave') : phaseLabel(t, m);
@@ -2912,7 +2948,7 @@ function rulesHTML(t, openFirst) {
 function formatKV(t) {
   const c = t.cfg; const sc = c.scoring; const one = oneSet(c); const kv = [];
   kv.push(['Formato', FORMAT_LABEL[c.fmt]]);
-  if (c.multi) { const n = stageList(t).length; const sp = calLines(t).length ? dateSpan(t) : ''; kv.push(['Dias', 'Vários dias: ' + n + ' etapa' + (n === 1 ? '' : 's') + (sp ? ', ' + (sp.indexOf(' a ') > 0 ? 'de ' + sp : 'em ' + sp) : ' (datas a definir)')]); }
+  if (c.multi) { const n = dayPlan(t).filter(x => x.d).length; const sp = n ? dateSpan(t) : ''; kv.push(['Dias', n ? 'Vários dias: ' + n + (n === 1 ? ' dia de jogos' : ' dias de jogos') + ', ' + (sp.indexOf(' a ') > 0 ? 'de ' + sp : 'em ' + sp) : 'Vários dias (datas a definir)']); }
   else if (t.date) kv.push(['Dia', 'Um dia só: ' + dateDay(t.date) + '/' + t.date.slice(0, 4)]);
   if (c.fmt === 'groups') kv.push(['Grupos', (c.g.n === 1 ? 'Grupo único' : c.g.n + ' grupos') + '; ' + (c.g.geral ? 'avançam as ' + c.g.k + ' melhores na classificação geral' : 'classificam ' + c.g.q + ' por grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '')) + '; mata-mata ' + (c.g.third ? 'com' : 'sem') + ' disputa de 3º lugar']);
   if (c.fmt === 'rr') kv.push(['Turnos', c.rr.legs === 2 ? 'Turno e returno' : 'Turno único']);
@@ -2958,16 +2994,27 @@ function fmtControl(t, ph, label) {
 const EVERY_LABEL = { 1: 'Todo dia', 2: 'A cada 2 dias', 3: 'A cada 3 dias', 7: 'Toda semana', 14: 'A cada 2 semanas', 15: 'A cada 15 dias', 21: 'A cada 3 semanas', 28: 'A cada 4 semanas', 30: 'A cada 30 dias' };
 function daysCard(t) {
   const c = t.cfg;
-  let h = '<div class="card stack" id="dias"><header>' + ic('cal') + '<h3>Dias e rodadas</h3></header><div class="seg" role="radiogroup" aria-label="Duração do campeonato">' +
-    [['0', 'Um dia só'], ['1', 'Vários dias (rodadas)']].map(x => { const on = (x[0] === '1') === !!c.multi; return '<button type="button" role="radio" aria-checked="' + on + '" class="' + (on ? 'on' : '') + '" data-act="multi" data-k="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  let h = '<div class="card stack" id="dias"><header>' + ic('cal') + '<h3>Dias</h3></header><div class="seg" role="radiogroup" aria-label="Duração do campeonato">' +
+    [['0', 'Um dia só'], ['1', 'Vários dias']].map(x => { const on = (x[0] === '1') === !!c.multi; return '<button type="button" role="radio" aria-checked="' + on + '" class="' + (on ? 'on' : '') + '" data-act="multi" data-k="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
   if (!c.multi) return h + '<p class="mut sm">Todos os jogos ' + (t.date ? 'em ' + esc(dateDay(t.date)) : 'no mesmo dia') + '. Quadras e horários ficam em Jogos → Programação.</p></div>';
   const SL = stageList(t);
-  h += '<p class="mut sm">Cada rodada (e cada fase do mata-mata) acontece na data marcada. A classificação soma todas as rodadas, e a programação de horários recomeça a cada dia.</p>';
-  h += '<div class="grid2"><label class="fld"><span>Dias de jogos</span><select id="c_every" data-ch="cfg" data-path="every" data-type="int">' + EVERY.map(v => '<option value="' + v + '"' + (c.every === v ? ' selected' : '') + '>' + EVERY_LABEL[v] + '</option>').join('') + '</select></label><label class="fld"><span>Rodadas por dia</span><select id="c_per" data-ch="cfg" data-path="per" data-type="int">' + [1, 2, 3, 4, 5, 6].map(v => '<option value="' + v + '"' + (c.per === v ? ' selected' : '') + '>' + v + (v === 1 ? ' rodada' : ' rodadas') + '</option>').join('') + '</select></label></div>';
+  h += '<p class="mut sm">Você escolhe as datas: de uma rodada inteira (abaixo) ou de jogos avulsos, e um dia pode ter só alguns jogos. A data marcada em um jogo vale mais que a da rodada. A classificação soma todos os dias.</p>';
+  h += t.matches.length ? '<button type="button" class="btn sun" data-act="daysPick">' + ic('cal') + 'Escolher jogos e data</button>' : '<p class="note">' + ic('info') + '<span>Depois do sorteio, dá para escolher a data de cada jogo também.</span></p>';
   if (!SL.length) return h + '<p class="mut">As rodadas aparecem aqui quando houver duplas suficientes cadastradas.</p></div>';
-  h += '<button type="button" class="btn soft" data-act="calFill">' + ic('cal') + 'Preencher as datas a partir de ' + esc(t.date ? dateShort(t.date) : 'hoje') + '</button>';
-  h += '<div class="list cal-list">' + SL.map(x => { const v = t.cal[x.k] || {}; const lb = x.label.charAt(0).toUpperCase() + x.label.slice(1); return '<div class="li cal-li"><span class="nm">' + esc(lb) + '<br><span class="mut sm">' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + (v.d ? ' · ' + esc(weekday(v.d)) : '') + '</span></span><input type="date" aria-label="Data: ' + esc(lb) + '" value="' + esc(v.d || '') + '" data-ch="calD" data-k="' + x.k + '"><input type="time" aria-label="Início: ' + esc(lb) + '" value="' + esc(v.h || '') + '" data-ch="calH" data-k="' + x.k + '"></div>'; }).join('') + '</div>';
-  return h + '<p class="mut sm">O horário é opcional: sem ele, vale o "primeiro jogo" da Programação.</p></div>';
+  h += '<div class="fld"><span>Data de cada rodada</span></div><div class="list cal-list">' + SL.map(x => { const v = t.cal[x.k] || {}; const lb = x.label.charAt(0).toUpperCase() + x.label.slice(1); return '<div class="li cal-li"><span class="nm">' + esc(lb) + '<br><span class="mut sm">' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + (v.d ? ' · ' + esc(weekday(v.d)) : '') + '</span></span><input type="date" aria-label="Data: ' + esc(lb) + '" value="' + esc(v.d || '') + '" data-ch="calD" data-k="' + x.k + '"></div>'; }).join('') + '</div>';
+  const DP = dayPlan(t).filter(x => x.d);
+  if (DP.length) h += '<div class="fld"><span>Início de cada dia (opcional)</span></div><div class="list cal-list">' + DP.map(x => { const dd = dateDay(x.d); return '<div class="li cal-li"><span class="nm">' + esc(dd.charAt(0).toUpperCase() + dd.slice(1)) + '<br><span class="mut sm">' + esc(x.labels.join(', ')) + ' · ' + x.n + ' jogo' + (x.n === 1 ? '' : 's') + '</span></span><input type="time" aria-label="Início em ' + esc(dd) + '" value="' + esc(x.h) + '" data-ch="dayH" data-d="' + esc(x.d) + '"></div>'; }).join('') + '</div><p class="mut sm">Sem horário, vale o "primeiro jogo" da Programação.</p>';
+  h += '<details class="rule"><summary>Preencher as datas das rodadas automaticamente</summary><div class="rule-b stack"><div class="grid2"><label class="fld"><span>Dias de jogos</span><select id="c_every" data-ch="cfg" data-path="every" data-type="int">' + EVERY.map(v => '<option value="' + v + '"' + (c.every === v ? ' selected' : '') + '>' + EVERY_LABEL[v] + '</option>').join('') + '</select></label><label class="fld"><span>Rodadas por dia</span><select id="c_per" data-ch="cfg" data-path="per" data-type="int">' + [1, 2, 3, 4, 5, 6].map(v => '<option value="' + v + '"' + (c.per === v ? ' selected' : '') + '>' + v + (v === 1 ? ' rodada' : ' rodadas') + '</option>').join('') + '</select></label></div><button type="button" class="btn soft" data-act="calFill">' + ic('cal') + 'Preencher a partir de ' + esc(t.date ? dateShort(t.date) : 'hoje') + '</button></div></details>';
+  return h + '</div>';
+}
+function edsCard(t) {
+  const L = STAFF.list; if (!L) { loadStaff(); return ''; }
+  const own = L.filter(a => a.all === false); const all = L.filter(a => a.all !== false);
+  if (!L.length) return '';
+  let h = '<div class="card stack"><header>' + ic('users') + '<h3>Quem pode editar</h3></header><p class="mut sm">Você sempre pode. ' + (all.length ? esc(all.map(a => a.name || a.user).join(', ')) + (all.length === 1 ? ' pode' : ' podem') + ' editar todos os campeonatos.' : '') + '</p>';
+  if (own.length) h += own.map(a => '<label class="sw"><input type="checkbox" data-ch="edT" value="' + esc(a.uid) + '"' + ((t.eds || []).indexOf(a.uid) >= 0 ? ' checked' : '') + '><span>' + esc(a.name || a.user) + '</span></label>').join('');
+  else h += '<p class="mut sm">Organizadores com acesso "só os campeonatos dele(a)" aparecem aqui para você liberar este campeonato.</p>';
+  return h + '</div>';
 }
 function tabAjustes(t) {
   if (!canEdit()) return '';
@@ -2998,7 +3045,8 @@ function tabAjustes(t) {
   const bo3 = phaseFormats(t).some(x => normFmt(x[1]).sets === 3);
   h += '<div class="card stack"><header>' + ic('timer') + '<h3>Placar ao vivo</h3></header>' + (bo3 ? tog('live.tto', c.live.tto, 'Avisar o tempo técnico aos 21 pontos somados (sets 1 e 2 das partidas em melhor de 3)') : '') + '<p class="mut sm">A troca de lado é avisada automaticamente: a cada 7 pontos somados em sets de 21' + (bo3 ? ' e a cada 5 nos sets de 15' : '') + '.</p></div>';
   h += '<div class="card stack"><header>' + ic('shield') + '<h3>Backup e segurança</h3></header><p class="mut">' + (S.mode === 'owner' ? 'Cada alteração é salva na nuvem. Além disso, o app guarda cópias automáticas (a cada 3 minutos e antes de sorteios, mata-mata e exclusões) e uma cópia neste aparelho.' : 'Os dados ficam neste navegador, com cópias automáticas. Baixe um backup para guardar em outro lugar.') + (t.bkAt ? ' Última cópia: ' + esc(fmtWhen(t.bkAt)) + '.' : '') + '</p><div class="row"><button class="btn soft" data-act="backups" data-tid="' + esc(t.id) + '">' + ic('refresh') + 'Ver e restaurar cópias</button><button class="btn ghost" data-act="exportOne">' + ic('download') + 'Baixar este campeonato</button><button class="btn ghost" data-act="share" data-k="files">' + ic('table') + 'Planilhas</button></div></div>';
-  if (SITE && S.mode === 'owner') h += '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">Conectado como <b>' + esc(S.auth ? S.auth.user : '') + '</b>. Quem abre o link vê a página do público; para editar é preciso entrar com e-mail e senha.</p><div class="row"><button class="btn soft" data-act="pwMail">' + ic('lock') + 'Trocar senha</button><button class="btn ghost" data-act="logout">Sair da área do organizador</button></div></div>';
+  if (SITE && S.mode === 'owner' && isOwnerUser()) h += edsCard(t) + '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">Conectado como <b>' + esc(S.auth ? S.auth.user : '') + '</b>. Quem abre o link vê a página do público; para editar é preciso entrar.</p><div class="row"><button class="btn soft" data-act="pwMail">' + ic('lock') + 'Trocar senha</button><button class="btn soft" data-act="access">' + ic('users') + 'Organizadores</button><button class="btn ghost" data-act="logout">Sair da área do organizador</button></div></div>';
+  else if (SITE && S.mode === 'owner') h += '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">Conectado como <b>' + esc(S.me ? S.me.name : '') + '</b>' + (S.me && S.me.user ? ' (usuário ' + esc(S.me.user) + ')' : '') + '.</p><div class="row">' + (S.me && S.me.user ? '<button class="btn soft" data-act="myPw">' + ic('lock') + 'Trocar senha</button>' : '<button class="btn soft" data-act="pwMail">' + ic('lock') + 'Trocar senha</button>') + '<button class="btn ghost" data-act="logout">Sair da área do organizador</button></div></div>';
   if (!SITE && S.mode === 'owner') h += '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">' + (S.auth ? 'Usuário: <b>' + esc(S.auth.user) + '</b>. Quem abre o link vê a página do público; para editar é preciso entrar com usuário e senha.' : 'Ainda sem senha: crie um usuário e uma senha para que só você, entrando, consiga editar.') + '</p><div class="row">' + (S.auth ? '<button class="btn soft" data-act="loginReset">' + ic('lock') + 'Alterar senha</button><button class="btn ghost" data-act="logout">Sair da área do organizador</button>' : '<button class="btn sun" data-act="login">' + ic('lock') + 'Criar login e senha</button>') + '</div></div>';
   h += '<div class="card stack"><header>' + ic('alert') + '<h3>Zona de cuidado</h3></header><div class="row">' + (setup ? '' : '<button class="btn danger" data-act="resetDraw">' + ic('refresh') + 'Refazer sorteio</button>') + '<button class="btn danger" data-act="delT">' + ic('trash') + 'Excluir campeonato</button></div><p class="mut sm">Antes de refazer ou excluir, uma cópia de segurança é guardada e pode ser restaurada.</p></div>';
   return h + '</div>';
@@ -3014,6 +3062,7 @@ function openModal(kind, props, stack) {
 }
 function closeModal() {
   const m = UI.modal;
+  if (m && m.kind === 'newpw' && SITE && S.me && S.me.temp) return;
   if (m && m.kind === 'confirm' && UI.confirmRes) { const r = UI.confirmRes; UI.confirmRes = null; r(false); }
   UI.modal = UI.mstack.length ? UI.mstack.pop() : null; UI.modalFresh = false;
   drawModal();
@@ -3045,7 +3094,7 @@ function openResult(t, m) {
   if (st !== 'ready' && st !== 'done') { openModal('match', { tid: t.id, mid: m.id }); return; }
   const r = m.res;
   const rows = [0, 1, 2].map(i => r && r.sets[i] ? [r.sets[i][0] == null || isNaN(r.sets[i][0]) ? '' : String(r.sets[i][0]), r.sets[i][1] == null || isNaN(r.sets[i][1]) ? '' : String(r.sets[i][1])] : ['', '']);
-  openModal('result', { tid: t.id, mid: m.id, type: r ? r.type : 'normal', rows, out: r ? r.out : null, court: m.court || '', time: m.time || '' });
+  openModal('result', { tid: t.id, mid: m.id, type: r ? r.type : 'normal', rows, out: r ? r.out : null, court: m.court || '', time: m.time || '', day: matchDate(t, m), day0: matchDate(t, m) });
 }
 function resRows(p, f) { const rows = p.rows.slice(0, f.sets).map(r => [numIn(r[0]), numIn(r[1])]); while (rows.length && rows[rows.length - 1][0] === null && rows[rows.length - 1][1] === null) rows.pop(); return rows; }
 function resCheck(t, m, p) {
@@ -3080,7 +3129,7 @@ MODALS.result = p => {
     if (p.type === 'ret') b += '<p class="mut sm">Informe os sets jogados até o abandono (o set em andamento pode ficar incompleto) ou deixe em branco se a dupla nem começou. Quem abandona mantém seus pontos; a adversária recebe o que faltava para vencer.</p>';
     for (let i = 0; i < f.sets; i++) b += '<div class="setrow"><span class="lb">' + (i + 1) + 'º set<br><span class="mut">até ' + setTarget(f, i) + '</span></span><input id="rs' + i + 'a" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" aria-label="' + (i + 1) + 'º set: ' + esc(teamName(t, pp[0], tm)) + '" value="' + esc(p.rows[i][0]) + '" data-in="resIn" data-i="' + i + '" data-s="0"><span class="x">×</span><input id="rs' + i + 'b" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" aria-label="' + (i + 1) + 'º set: ' + esc(teamName(t, pp[1], tm)) + '" value="' + esc(p.rows[i][1]) + '" data-in="resIn" data-i="' + i + '" data-s="1"></div><div class="err" id="re' + i + '"></div>';
   }
-  b += '<div id="rsum"></div><div class="grid2"><label class="fld"><span>Quadra</span><input value="' + esc(p.court) + '" maxlength="20" data-in="resMeta" data-f="court" placeholder="Ex.: 1"></label><label class="fld"><span>Horário</span><input value="' + esc(p.time) + '" maxlength="16" data-in="resMeta" data-f="time" placeholder="Ex.: 09:40"></label></div>';
+  b += '<div id="rsum"></div><div class="grid2">' + (S.ts[p.tid] && S.ts[p.tid].cfg.multi ? '<label class="fld"><span>Data</span><input type="date" value="' + esc(p.day || '') + '" data-in="resMeta" data-f="day"></label>' : '') + '<label class="fld"><span>Quadra</span><input value="' + esc(p.court) + '" maxlength="20" data-in="resMeta" data-f="court" placeholder="Ex.: 1"></label><label class="fld"><span>Horário</span><input value="' + esc(p.time) + '" maxlength="16" data-in="resMeta" data-f="time" placeholder="Ex.: 09:40"></label></div>';
   const foot = (m.res ? '<button class="btn danger" data-act="resDel">' + ic('trash') + 'Apagar</button>' : '<button class="btn ghost" data-act="close">Cancelar</button>') + '<button class="btn sun" data-act="resSave" id="rsave">' + ic('check') + 'Salvar resultado</button>';
   return sheet((m.n ? 'J' + m.n + ' · ' : '') + 'Resultado', b, foot);
 };
@@ -3112,7 +3161,7 @@ MODALS.match = p => {
   if (o && o.kind === 'ret') b += note('info', 'Vitória por abandono: a dupla adversária não pôde continuar. Placar formal: ' + esc(o.fs.map(r => r[0] + '-' + r[1]).join(', ')) + '.');
   if (ld) b += note('info', '<b>Ao vivo</b> · sets ' + ld.wa + '×' + ld.wb + (ld.sets.length ? ' · set atual ' + ld.sets[ld.cur].a + '×' + ld.sets[ld.cur].b : ''));
   if (st === 'wait') b += note('info', 'As duplas deste jogo saem de partidas anteriores.');
-  if (canEdit() && st === 'wait') b += '<div class="grid2"><label class="fld"><span>Quadra</span><input id="mq" value="' + esc(m.court) + '" maxlength="20"></label><label class="fld"><span>Horário</span><input id="mh" value="' + esc(m.time) + '" maxlength="16"></label></div>';
+  if (canEdit() && st === 'wait') b += '<div class="grid2">' + (t.cfg.multi ? '<label class="fld"><span>Data</span><input id="md" type="date" value="' + esc(matchDate(t, m)) + '"></label>' : '') + '<label class="fld"><span>Quadra</span><input id="mq" value="' + esc(m.court) + '" maxlength="20"></label><label class="fld"><span>Horário</span><input id="mh" value="' + esc(m.time) + '" maxlength="16"></label></div>';
   let f = '';
   if (o) f += '<button class="btn ghost" data-act="img" data-kind="res" data-mid="' + esc(m.id) + '">' + ic('image') + 'Imagem do resultado</button>';
   if (ld) f += '<button class="btn soft" data-act="live" data-mid="' + esc(m.id) + '">' + ic('eye') + 'Placar ao vivo</button>';
@@ -3207,13 +3256,13 @@ MODALS.rules = p => {
 /* ---------- Área do organizador ---------- */
 function loginSite(p) {
   if (p.reset) {
-    const b = '<form class="stack" data-sub="loginMail" autocomplete="on"><div class="lg-head">' + logoImg('lg-logo') + '<p class="mut">Enviaremos um link para o e-mail do organizador. Abra o link e crie a senha nova.</p></div>' +
+    const b = '<form class="stack" data-sub="loginMail" autocomplete="on"><div class="lg-head">' + logoImg('lg-logo') + '<p class="mut">Enviaremos um link para o e-mail do organizador. Abra o link e crie a senha nova.</p></div>' + (S.mode === 'owner' ? '' : '<p class="note">' + ic('info') + '<span>Entra com usuário (sem e-mail)? Peça ao responsável pela arena uma nova senha temporária.</span></p>') +
       '<label class="fld"><span>E-mail</span><input id="lg_u" type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" value="' + esc(p.email || (S.auth ? S.auth.user : '')) + '"></label>' +
       '<p class="err" id="lg_e" role="alert"></p><p class="mut sm" id="lg_ok" role="status"></p><button class="btn sun big wide" type="submit">' + ic('msg') + 'Enviar link</button>' + (S.mode === 'owner' ? '' : '<button type="button" class="link" data-act="login" style="justify-self:center">Voltar para entrar</button>') + '</form>';
     return sheet(S.mode === 'owner' ? 'Trocar senha' : 'Esqueci a senha', b);
   }
   const b = '<form class="stack" data-sub="loginGo" autocomplete="on"><div class="lg-head">' + logoImg('lg-logo') + '<p class="mut">Área do organizador da Na Praia Arena</p></div>' +
-    '<label class="fld"><span>E-mail</span><input id="lg_u" type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120"></label>' +
+    '<label class="fld"><span>E-mail ou usuário</span><input id="lg_u" type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="120"></label>' +
     '<label class="fld"><span>Senha</span><input id="lg_p" type="password" autocomplete="current-password" maxlength="128"></label>' +
     '<p class="err" id="lg_e" role="alert"></p><button class="btn sun big wide" type="submit">' + ic('lock') + 'Entrar</button><button type="button" class="link" data-act="loginReset" style="justify-self:center">Esqueci a senha</button></form>';
   return sheet('Entrar', b);
@@ -3527,18 +3576,151 @@ function authMsg(e) {
   if (/user-disabled/.test(c)) return 'Este acesso foi desativado.';
   return 'Não foi possível entrar agora. Tente de novo.';
 }
-function loginSiteGo(form) {
-  const e = $('#lg_e'); const F = S.fb; const em = form.querySelector('#lg_u').value.trim(), pw = form.querySelector('#lg_p').value;
-  if (!F || LOGIN.busy) return;
-  if (!em || !pw) { e.textContent = 'Preencha e-mail e senha.'; return; }
-  LOGIN.busy = true; e.textContent = '';
-  F.signInWithEmailAndPassword(F.auth, em, pw).then(async cred => {
-    const ok = !!(cred && cred.user) && await adminUid(cred.user.uid);
-    LOGIN.busy = false;
-    if (!ok) { F.signOut(F.auth).catch(() => { /* já saiu */ }); const el = $('#lg_e'); if (el) el.textContent = 'Este usuário não é o organizador.'; return; }
-    UI.preview = false; UI.full = false; closeAllModals(); render(); toast('Área do organizador liberada', 'ok');
-  }).catch(err => { LOGIN.busy = false; const el = $('#lg_e'); if (el) el.textContent = authMsg(err); });
+/* Usuário sem e-mail: usernames/<usuário> guarda o e-mail interno da conta no Firebase. */
+function userSlug(v) { return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, ''); }
+async function emailOfLogin(F, v) {
+  v = String(v || '').trim(); if (v.indexOf('@') > 0) return v;
+  const u = userSlug(v); if (u.length < 3) return '';
+  try { const snap = await F.getDoc(F.doc(F.db, 'usernames/' + u)); return snap.exists() ? String((snap.data() || {}).e || '') : ''; } catch (e) { return ''; }
 }
+async function loginSiteGo(form) {
+  const e = $('#lg_e'); const F = S.fb; const login = form.querySelector('#lg_u').value.trim(), pw = form.querySelector('#lg_p').value;
+  if (!F || LOGIN.busy) return;
+  if (!login || !pw) { e.textContent = 'Preencha usuário (ou e-mail) e senha.'; return; }
+  LOGIN.busy = true; e.textContent = '';
+  try {
+    const em = await emailOfLogin(F, login);
+    if (!em) { LOGIN.busy = false; e.textContent = 'Usuário ou senha incorretos.'; return; }
+    const cred = await F.signInWithEmailAndPassword(F.auth, em, pw);
+    const me = cred && cred.user ? await staffOf(cred.user) : null;
+    LOGIN.busy = false;
+    if (!me) { F.signOut(F.auth).catch(() => { /* já saiu */ }); const el = $('#lg_e'); if (el) el.textContent = 'Este usuário não é organizador.'; return; }
+    S.me = me; UI.preview = false; UI.full = false; closeAllModals();
+    if (UI.route === 't' && !canEditT(S.ts[UI.tid])) { UI.homeChosen = true; go(''); }
+    render();
+    if (me.temp) openModal('newpw', {}); else toast('Olá, ' + me.name + '! Área do organizador liberada', 'ok');
+  } catch (err) { LOGIN.busy = false; const el = $('#lg_e'); if (el) el.textContent = authMsg(err).replace('E-mail ou senha', 'Usuário ou senha'); }
+}
+/* Primeiro acesso (senha temporária) ou troca de senha de quem entra com usuário */
+MODALS.newpw = p => {
+  const first = !!(S.me && S.me.temp);
+  const b = '<form class="stack" data-sub="newPw" autocomplete="on"><div class="lg-head">' + logoImg('lg-logo') + '<p class="mut">' + (first ? 'Olá, <b>' + esc(S.me.name) + '</b>! Este é o seu primeiro acesso. Crie uma senha só sua para continuar.' : 'Crie uma senha nova para entrar.') + '</p></div>' +
+    '<input type="text" name="username" autocomplete="username" value="' + esc(S.me && S.me.user || '') + '" hidden>' +
+    '<label class="fld"><span>Nova senha</span><input id="np_a" type="password" autocomplete="new-password" minlength="8" maxlength="128"></label>' +
+    '<label class="fld"><span>Repita a nova senha</span><input id="np_b" type="password" autocomplete="new-password" minlength="8" maxlength="128"></label>' +
+    '<p class="mut sm">Pelo menos 8 caracteres.</p><p class="err" id="np_e" role="alert"></p><button class="btn sun big wide" type="submit">' + ic('lock') + 'Salvar senha</button>' + (first ? '<button type="button" class="link" data-act="logout" style="justify-self:center">Sair</button>' : '') + '</form>';
+  return first ? '<div class="sheet" role="dialog" aria-modal="true" aria-label="Crie sua senha"><div class="sh-h"><h3>Crie sua senha</h3></div><div class="sh-b">' + b + '</div></div>' : sheet('Trocar senha', b);
+};
+SUB.newPw = async form => {
+  const F = S.fb; const e = $('#np_e'); const a = $('#np_a').value, b2 = $('#np_b').value;
+  if (!F || LOGIN.busy || !F.auth.currentUser) return;
+  if (a.length < 8) { e.textContent = 'Use pelo menos 8 caracteres.'; return; }
+  if (a !== b2) { e.textContent = 'As duas senhas não são iguais.'; return; }
+  LOGIN.busy = true; e.textContent = '';
+  try {
+    await F.AU.updatePassword(F.auth.currentUser, a);
+    if (S.me && S.me.role !== 'owner') await F.setDoc(F.doc(F.db, 'admins/' + S.me.uid), { temp: false, pwAt: Date.now() }, { merge: true });
+    LOGIN.busy = false; if (S.me) S.me.temp = false; UI.mstack = []; UI.modal = null; drawModal(); render(); toast('Senha salva. Use ela nos próximos acessos.', 'ok');
+  } catch (err) {
+    LOGIN.busy = false; const c = String(err && err.code || '');
+    const el = $('#np_e'); if (el) el.textContent = /recent-login/.test(c) ? 'Por segurança, saia e entre de novo antes de trocar a senha.' : /weak-password/.test(c) ? 'Senha fraca. Use uma senha maior.' : /network/.test(c) ? 'Sem conexão. Tente de novo.' : 'Não foi possível salvar a senha agora. Tente de novo.';
+  }
+};
+ACT.myPw = () => { if (!SITE || S.mode !== 'owner') return; closeAllModals(); openModal('newpw', {}); };
+/* Acessos de organizadores (só o dono) */
+const STAFF = { list: null, loading: false };
+function randPw() { const w = ['praia', 'areia', 'rede', 'saque', 'bloqueio', 'ponto', 'quadra', 'dupla']; const a = new Uint32Array(2); crypto.getRandomValues(a); return w[a[0] % w.length] + '-' + String(1000 + a[1] % 9000); }
+async function loadStaff(force) {
+  const F = S.fb; if (!F || !isOwnerUser() || (STAFF.loading && !force)) return STAFF.list;
+  STAFF.loading = true;
+  try { const snap = await F.getDocs(F.collection(F.db, 'admins')); STAFF.list = snap.docs.map(d => Object.assign({ uid: d.id }, d.data() || {})).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))); }
+  catch (e) { STAFF.list = STAFF.list || []; toast('Não foi possível carregar os acessos agora.', 'err'); }
+  STAFF.loading = false; if (UI.modal && UI.modal.kind === 'access') drawModal(); render(); return STAFF.list;
+}
+let AUTH2 = null;
+async function makeAccount(email, pw) {
+  const F = S.fb; if (!AUTH2) { const app2 = F.A.initializeApp(FB_CONFIG, 'acessos'); AUTH2 = F.AU.getAuth(app2); }
+  const cred = await F.AU.createUserWithEmailAndPassword(AUTH2, email, pw);
+  const uid = cred.user.uid; try { await F.AU.signOut(AUTH2); } catch (e) { /* segue */ }
+  return uid;
+}
+function inviteText(name, user, pw) { return '🏐 Acesso de organizador · Na Praia Arena\n\nOlá, ' + name + '!\nSite: ' + PUBLIC_URL + '#entrar\nUsuário: ' + user + '\nSenha temporária: ' + pw + '\n\nNo primeiro acesso, o site pede para você criar a sua senha.'; }
+MODALS.access = p => {
+  if (!isOwnerUser()) return sheet('Organizadores', note('warn', 'Só o responsável pela arena gerencia os acessos.'));
+  if (p.done) {
+    const tx = inviteText(p.done.name, p.done.user, p.done.pw);
+    return sheet('Acesso pronto', '<p class="mut">' + (p.done.reset ? 'Nova senha temporária criada para' : 'Acesso criado para') + ' <b>' + esc(p.done.name) + '</b>. Envie os dados abaixo para a pessoa; no primeiro acesso ela cria a própria senha.</p><div class="card stack inv"><div><span class="mut sm">Usuário</span><br><b style="font-size:20px">' + esc(p.done.user) + '</b></div><div><span class="mut sm">Senha temporária</span><br><b style="font-size:20px">' + esc(p.done.pw) + '</b></div></div><p class="mut sm">Anote ou envie agora: a senha temporária não aparece de novo.</p>',
+      '<a class="btn sun" href="https://wa.me/?text=' + encodeURIComponent(tx) + '" target="_blank" rel="noopener">' + ic('msg') + 'Enviar no WhatsApp</a><button class="btn ghost" data-act="accCopy">' + ic('copy') + 'Copiar</button><button class="btn ghost" data-act="accBack">Voltar</button>');
+  }
+  const L = STAFF.list;
+  let b = '<p class="mut">Crie acessos com usuário e senha temporária, sem precisar de e-mail. A pessoa troca a senha no primeiro acesso. Organizadores criam e gerenciam campeonatos; só você cria e remove acessos.</p>';
+  b += '<form class="card stack" data-sub="accNew"><header>' + ic('plus') + '<h3>Novo acesso</h3></header>' +
+    '<label class="fld"><span>Nome</span><input name="name" maxlength="60" placeholder="Ex.: Carla" required></label>' +
+    '<label class="fld"><span>Usuário (para entrar)</span><input name="user" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ex.: carla" required></label>' +
+    '<label class="fld"><span>Senha temporária</span><input name="pw" maxlength="40" value="' + esc(p.pw || randPw()) + '" autocapitalize="none" spellcheck="false"></label>' +
+    '<label class="fld"><span>Pode gerenciar</span><select name="all"><option value="0">Só os campeonatos que criar (e os que você liberar)</option><option value="1">Todos os campeonatos</option></select></label>' +
+    '<p class="err" id="acc_e" role="alert"></p><button class="btn sun" type="submit">' + ic('check') + 'Criar acesso</button></form>';
+  b += '<div class="sec"><div class="ghd">Organizadores com acesso</div>';
+  if (!L) b += '<p class="mut">Carregando…</p>';
+  else if (!L.length) b += '<p class="mut">Ninguém além de você por enquanto.</p>';
+  else b += '<div class="list">' + L.map(a => '<div class="li acc-li"><span class="seed">' + ic('users') + '</span><span class="nm"><b>' + esc(a.name || a.user || 'Organizador') + '</b>' + (a.temp ? ' <span class="chip">senha temporária</span>' : '') + '<br><span class="mut sm">' + (a.user ? 'usuário ' + esc(a.user) + ' · ' : 'e-mail · ') + (a.all === false ? 'só os campeonatos dele(a)' : 'todos os campeonatos') + '</span></span><span class="acc-act">' + (a.user ? '<button class="btn ghost sm" data-act="accReset" data-uid="' + esc(a.uid) + '">Nova senha</button>' : '') + '<button class="btn ghost sm" data-act="accRole" data-uid="' + esc(a.uid) + '">' + (a.all === false ? 'Liberar todos' : 'Só os dele(a)') + '</button><button class="btn danger sm" data-act="accDel" data-uid="' + esc(a.uid) + '">Remover</button></span></div>').join('') + '</div>';
+  b += '</div>';
+  return sheet('Organizadores', b);
+};
+ACT.access = () => { if (!isOwnerUser()) return; closeAllModals(); openModal('access', {}); loadStaff(true); };
+ACT.accBack = () => { const p = UI.modal && UI.modal.props; if (p) { p.done = null; p.pw = ''; } drawModal(); };
+ACT.accCopy = () => { const p = UI.modal && UI.modal.props; if (p && p.done) copyText(inviteText(p.done.name, p.done.user, p.done.pw), 'Dados do acesso copiados'); };
+SUB.accNew = async form => {
+  const F = S.fb; const e = $('#acc_e'); if (!F || !isOwnerUser() || STAFF.busy) return;
+  const fd = new FormData(form); const name = String(fd.get('name') || '').trim().slice(0, 60); const user = userSlug(fd.get('user')); const pw = String(fd.get('pw') || '').trim(); const all = fd.get('all') === '1';
+  if (!name) { e.textContent = 'Digite o nome da pessoa.'; return; }
+  if (user.length < 3 || user.length > 30) { e.textContent = 'O usuário precisa ter de 3 a 30 letras ou números (sem espaços).'; return; }
+  if (pw.length < 6) { e.textContent = 'A senha temporária precisa ter pelo menos 6 caracteres.'; return; }
+  STAFF.busy = true; e.textContent = 'Criando…';
+  try {
+    const ex = await F.getDoc(F.doc(F.db, 'usernames/' + user));
+    if (ex.exists()) { STAFF.busy = false; e.textContent = 'Este usuário já existe. Escolha outro.'; return; }
+    const email = user.replace(/[^a-z0-9]/g, '') + '.' + newId('').slice(-6) + '@napraiaarena.firebaseapp.com';
+    const uid = await makeAccount(email, pw);
+    await F.setDoc(F.doc(F.db, 'admins/' + uid), { name, user, all, temp: true, at: Date.now() });
+    await F.setDoc(F.doc(F.db, 'usernames/' + user), { e: email, uid });
+    STAFF.busy = false; UI.modal.props.done = { name, user, pw }; drawModal(); loadStaff(true);
+  } catch (err) { STAFF.busy = false; const c = String(err && err.code || ''); const el = $('#acc_e'); if (el) el.textContent = /weak-password/.test(c) ? 'Senha temporária fraca demais.' : /operation-not-allowed|admin-restricted/.test(c) ? 'O Firebase não permite criar contas: em Authentication → Configurações, deixe a criação de contas ativada.' : /permission/.test(c) ? 'Sem permissão. Confira se as regras do Firestore foram atualizadas.' : 'Não foi possível criar o acesso agora. Tente de novo.'; }
+};
+function swapEditor(oldUid, newUid) {
+  Object.values(S.ts).forEach(t => { const i = (t.eds || []).indexOf(oldUid); if (i < 0) return; const e = t.eds.slice(); if (newUid) e[i] = newUid; else e.splice(i, 1); t.eds = Array.from(new Set(e)); persist(t, 'Organizadores'); });
+}
+ACT.accReset = async el => {
+  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !a.user || !isOwnerUser()) return;
+  if (!(await ask('Nova senha temporária para ' + (a.name || a.user) + '?', 'A senha atual deixa de funcionar. A pessoa entra com a senha nova e cria outra no primeiro acesso.', 'Gerar senha'))) return;
+  const pw = randPw();
+  try {
+    const email = a.user.replace(/[^a-z0-9]/g, '') + '.' + newId('').slice(-6) + '@napraiaarena.firebaseapp.com';
+    const uid = await makeAccount(email, pw);
+    await F.setDoc(F.doc(F.db, 'admins/' + uid), { name: a.name || a.user, user: a.user, all: a.all !== false, temp: true, at: Date.now() });
+    await F.setDoc(F.doc(F.db, 'usernames/' + a.user), { e: email, uid });
+    await F.deleteDoc(F.doc(F.db, 'admins/' + a.uid));
+    swapEditor(a.uid, uid);
+    openModal('access', { done: { name: a.name || a.user, user: a.user, pw, reset: true } }); loadStaff(true);
+  } catch (err) { toast('Não foi possível gerar a senha agora.', 'err'); }
+};
+ACT.accDel = async el => {
+  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !isOwnerUser()) return;
+  if (!(await ask('Remover o acesso de ' + (a.name || a.user || 'organizador') + '?', 'A pessoa deixa de conseguir editar. Os campeonatos que ela criou continuam no site.', 'Remover', true))) return;
+  try {
+    await F.deleteDoc(F.doc(F.db, 'admins/' + a.uid));
+    if (a.user) await F.deleteDoc(F.doc(F.db, 'usernames/' + a.user));
+    swapEditor(a.uid, null); toast('Acesso removido', 'ok'); openModal('access', {}); loadStaff(true);
+  } catch (err) { toast('Não foi possível remover agora.', 'err'); }
+};
+ACT.accRole = async el => {
+  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !isOwnerUser()) return;
+  try { await F.setDoc(F.doc(F.db, 'admins/' + a.uid), { all: a.all === false }, { merge: true }); a.all = a.all === false; drawModal(); toast(a.all ? 'Pode gerenciar todos os campeonatos' : 'Só os campeonatos dele(a)', 'ok'); } catch (err) { toast('Não foi possível mudar agora.', 'err'); }
+};
+CH.edT = el => {
+  const t = curT(); if (!t || !isOwnerUser()) return; const uid = el.value; const s = new Set(t.eds || []);
+  if (el.checked) s.add(uid); else s.delete(uid); t.eds = Array.from(s); persist(t, 'Organizadores do campeonato'); render();
+};
 SUB.loginMail = form => {
   const e = $('#lg_e'), ok = $('#lg_ok'); const F = S.fb; const em = form.querySelector('#lg_u').value.trim();
   if (!F || LOGIN.busy) return;
@@ -3698,6 +3880,7 @@ ACT.resSave = async () => {
   const res = { type: p.type, sets: p.type === 'wo' ? [] : resRows(p, f), out: p.type === 'normal' ? null : p.out, pa: pp[0], pb: pp[1], f, at: Date.now() };
   if (!(await cascadeOk(t, m, res))) return;
   m.res = res; m.court = String(p.court || '').trim().slice(0, 20); m.time = String(p.time || '').trim().slice(0, 16);
+  if (t.cfg.multi && p.day !== p.day0) m.day = validISO(p.day) ? p.day : '';
   const rc = reconcile(t); clearLive(t, [m.id].concat(rc.ids));
   persist(t, 'Resultado J' + m.n);
   UI.mstack = []; UI.modal = null; drawModal();
@@ -3710,7 +3893,7 @@ ACT.resDel = async () => {
   m.res = null; const rc = reconcile(t); clearLive(t, rc.ids);
   persist(t, 'Resultado apagado'); UI.mstack = []; UI.modal = null; drawModal(); toast('Resultado apagado'); render();
 };
-ACT.metaSave = el => { const t = curT(); const m = t && t.matches.find(x => x.id === el.dataset.mid); if (!m) return; m.court = ($('#mq').value || '').trim().slice(0, 20); m.time = ($('#mh').value || '').trim().slice(0, 16); persist(t, 'Horário'); closeModal(); render(); };
+ACT.metaSave = el => { const t = curT(); const m = t && t.matches.find(x => x.id === el.dataset.mid); if (!m) return; m.court = ($('#mq').value || '').trim().slice(0, 20); m.time = ($('#mh').value || '').trim().slice(0, 16); const md = $('#md'); if (md && md.value !== matchDate(t, m)) { m.day = validISO(md.value) ? md.value : ''; numberMatches(t); } persist(t, 'Horário'); closeModal(); render(); };
 ACT.live = el => { const t = curT(); const m = t && t.matches.find(x => x.id === el.dataset.mid); if (!m) return; openModal('live', { tid: t.id, mid: m.id, cfg: { f: 'a', sa: 0, sb: 0 } }); };
 ACT.livePick = el => { const p = UI.modal.props; p.cfg = p.cfg || { f: 'a', sa: 0, sb: 0 }; const k = el.dataset.k; if (k === 'f') p.cfg.f = el.dataset.v; else p.cfg[k] = +el.dataset.v; drawModal(); };
 ACT.livePickN = el => {
@@ -3775,7 +3958,7 @@ CH.importFile = el => {
     const list = Array.isArray(data) ? data : data && Array.isArray(data.tournaments) ? data.tournaments : data && data.teams ? [data] : [];
     if (!list.length) { toast('Nenhum campeonato encontrado no arquivo.', 'err'); return; }
     let n = 0;
-    list.slice(0, 50).forEach(raw => { try { const t = normT(raw); if (S.ts[t.id]) { t.id = newId('t'); t.name = (t.name + ' (importado)').slice(0, 80); } persist(t, 'Importado', true); n++; } catch (e) { /* ignora */ } });
+    list.slice(0, 50).forEach(raw => { try { const t = normT(raw); if (S.ts[t.id]) { t.id = newId('t'); t.name = (t.name + ' (importado)').slice(0, 80); } if (SITE && S.me && S.me.role !== 'owner') t.eds = Array.from(new Set((t.eds || []).concat(S.me.uid))); persist(t, 'Importado', true); n++; } catch (e) { /* ignora */ } });
     toast(n + ' campeonato(s) importado(s)', 'ok'); render();
   };
   fr.onerror = () => toast('Não foi possível ler o arquivo.', 'err');
@@ -3785,7 +3968,7 @@ ACT.backups = el => openModal('backups', { tid: el.dataset.tid || '' });
 ACT.bkRestore = async el => {
   const p = UI.modal.props; const it = p.items && p.items[+el.dataset.i]; if (!it) return;
   if (!(await ask('Restaurar esta cópia?', '"' + it.name + '" volta a ficar como estava em ' + fmtWhen(it.at) + '. O estado atual também é guardado como cópia antes.', 'Restaurar'))) return;
-  const cur = S.ts[it.tid]; if (cur) backup(cur, 'Antes de restaurar', true);
+  const cur = S.ts[it.tid]; if (cur && !canEditT(cur)) { toast('Você não tem permissão para editar este campeonato.', 'err'); return; } if (cur) backup(cur, 'Antes de restaurar', true);
   const t = normT(it.data); t.id = it.tid; t.rev = Math.max(cur ? cur.rev : 0, t.rev || 0);
   persist(t, 'Cópia restaurada', true); clearLive(t);
   UI.mstack = []; UI.modal = null; drawModal(); toast('Cópia restaurada', 'ok'); go(t.id);
@@ -3805,6 +3988,7 @@ SUB.create = f => {
   const tk = String(fd.get('tb') || 'cbv'); t.cfg.tb = { preset: tk };
   t.cfg.multi = fd.get('multi') === '1'; t.cfg.every = Number(fd.get('every')) || 7; t.cfg.per = Number(fd.get('per')) || 1;
   t.cfg = normCfg(t.cfg);
+  if (SITE && S.me && S.me.role !== 'owner') t.eds = [S.me.uid];
   t.pub = pubOn; persist(t, 'Campeonato criado', true); UI.tab = 'duplas'; go(t.id);
 };
 CH.newMfmt = el => {
@@ -3833,6 +4017,55 @@ CH.calD = el => {
   const t = curT(); if (!t || !canEdit()) return; const k = el.dataset.k; if (!/^[RK]\d{1,3}$/.test(k)) return;
   const cur = t.cal[k] || { d: '', h: '' }; const v = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? el.value : '';
   t.cal[k] = { d: v, h: cur.h || '' }; t.cal = normCal(t.cal); numberMatches(t); persist(t, 'Data da rodada'); render();
+};
+CH.dayH = el => {
+  const t = curT(); if (!t || !canEdit()) return; const d = el.dataset.d; if (!validISO(d)) return;
+  if (parseHM(el.value) === null) delete t.dayh[d]; else t.dayh[d] = el.value;
+  t.dayh = normDayH(t.dayh); persist(t, 'Início do dia'); render();
+};
+/* Escolher jogos e data */
+MODALS.days = p => {
+  const t = S.ts[p.tid]; if (!t) return sheet('Datas', '');
+  const R = resolver(t); const tm = teamMap(t); const SL = stageList(t); const sel = new Set(p.sel || []);
+  const ms = playOrder(t).filter(m => { const s = R.state(m); return s !== 'bye' && s !== 'void'; });
+  let b = '<p class="mut">Marque os jogos, escolha a data e toque em Aplicar. Um dia pode ter uma rodada inteira ou só alguns jogos.</p>' +
+    '<div class="grid2"><label class="fld"><span>Data</span><input id="dp_d" type="date" value="' + esc(p.d || '') + '" data-in="dpMeta" data-f="d"></label><label class="fld"><span>Início do dia (opcional)</span><input id="dp_h" type="time" value="' + esc(p.h || '') + '" data-in="dpMeta" data-f="h"></label></div>' +
+    '<div class="chips">' + SL.filter(x => !x.plan).map(x => '<button type="button" class="chipb" data-act="dpStage" data-k="' + x.k + '">' + esc(x.label.charAt(0).toUpperCase() + x.label.slice(1)) + '</button>').join('') + '<button type="button" class="chipb" data-act="dpNoDate">Sem data</button><button type="button" class="chipb" data-act="dpNone">Limpar</button></div>';
+  let last = null;
+  b += '<div class="list dp-list">';
+  ms.forEach(m => {
+    const d = matchDate(t, m);
+    if (d !== last) { const dd = d ? dateDay(d) : 'Sem data'; b += '<div class="ghd">' + esc(dd.charAt(0).toUpperCase() + dd.slice(1)) + '</div>'; last = d; }
+    const pp = R.part(m); const nm = s => { const id = pp[s]; return id && id !== BYE ? esc(teamName(t, id, tm)) : esc(slotLabel(t, m, s ? 'b' : 'a', R)); };
+    b += '<label class="li dp-li"><input type="checkbox" data-ch="dpSel" value="' + esc(m.id) + '"' + (sel.has(m.id) ? ' checked' : '') + '><span class="nm"><b>' + (m.n ? 'J' + m.n : '–') + '</b> · ' + esc(phaseLabel(t, m)) + (m.day ? ' <span class="chip">data própria</span>' : '') + (R.state(m) === 'done' ? ' <span class="chip">encerrado</span>' : '') + '<br><span class="mut sm">' + nm(0) + ' x ' + nm(1) + '</span></span></label>';
+  });
+  b += '</div>';
+  return sheet('Datas dos jogos', b, '<button class="btn ghost" data-act="dpUnset">Voltar à data da rodada</button><button class="btn sun" data-act="dpApply">' + ic('check') + '<span id="dp_n">Aplicar (' + sel.size + ')</span></button>');
+};
+IN.dpMeta = el => { const p = UI.modal && UI.modal.props; if (p) p[el.dataset.f] = el.value; };
+function dpCount() { const p = UI.modal && UI.modal.props; const n = $('#dp_n'); if (p && n) n.textContent = 'Aplicar (' + (p.sel || []).length + ')'; }
+CH.dpSel = el => { const p = UI.modal && UI.modal.props; if (!p) return; const s = new Set(p.sel || []); if (el.checked) s.add(el.value); else s.delete(el.value); p.sel = Array.from(s); dpCount(); };
+function dpSet(ids, on) { const p = UI.modal && UI.modal.props; if (!p) return; const s = new Set(p.sel || []); ids.forEach(id => on ? s.add(id) : s.delete(id)); p.sel = Array.from(s); const sh = $('#modal .sheet'); const st = sh ? sh.scrollTop : 0; drawModal(); const sh2 = $('#modal .sheet'); if (sh2) sh2.scrollTop = st; }
+function dpAll(t) { const R = resolver(t); return playOrder(t).filter(m => { const s = R.state(m); return s !== 'bye' && s !== 'void'; }); }
+ACT.daysPick = () => { const t = curT(); if (!t || !canEdit()) return; if (!t.matches.length) { toast('Faça o sorteio primeiro.', 'err'); return; } openModal('days', { tid: t.id, sel: [], d: '', h: '' }); };
+ACT.dpStage = el => { const p = UI.modal && UI.modal.props; const t = p && S.ts[p.tid]; if (!t) return; const ids = dpAll(t).filter(m => stageKey(t, m) === el.dataset.k).map(m => m.id); const s = new Set(p.sel || []); dpSet(ids, !ids.every(id => s.has(id))); };
+ACT.dpNoDate = () => { const p = UI.modal && UI.modal.props; const t = p && S.ts[p.tid]; if (!t) return; dpSet(dpAll(t).filter(m => !matchDate(t, m)).map(m => m.id), true); };
+ACT.dpNone = () => { const p = UI.modal && UI.modal.props; if (!p) return; p.sel = []; dpSet([], true); };
+ACT.dpApply = () => {
+  const p = UI.modal && UI.modal.props; const t = p && S.ts[p.tid]; if (!t || !canEdit()) return;
+  const d = ($('#dp_d') || {}).value || p.d || ''; const hh = ($('#dp_h') || {}).value || p.h || '';
+  if (!validISO(d)) { toast('Escolha a data.', 'err'); return; }
+  const sel = new Set(p.sel || []); if (!sel.size) { toast('Marque pelo menos um jogo.', 'err'); return; }
+  t.matches.forEach(m => { if (sel.has(m.id)) m.day = d; });
+  if (parseHM(hh) !== null) { t.dayh[d] = hh; t.dayh = normDayH(t.dayh); }
+  numberMatches(t); persist(t, 'Datas dos jogos'); closeModal(); render();
+  toast(sel.size + ' jogo(s) em ' + dateDay(d) + '. Gere os horários em Programação.', 'ok');
+};
+ACT.dpUnset = () => {
+  const p = UI.modal && UI.modal.props; const t = p && S.ts[p.tid]; if (!t || !canEdit()) return;
+  const sel = new Set(p.sel || []); if (!sel.size) { toast('Marque os jogos que devem voltar para a data da rodada.', 'err'); return; }
+  t.matches.forEach(m => { if (sel.has(m.id)) m.day = ''; });
+  numberMatches(t); persist(t, 'Datas dos jogos'); closeModal(); render(); toast(sel.size + ' jogo(s) voltaram para a data da rodada', 'ok');
 };
 CH.calH = el => {
   const t = curT(); if (!t || !canEdit()) return; const k = el.dataset.k; if (!/^[RK]\d{1,3}$/.test(k)) return;
