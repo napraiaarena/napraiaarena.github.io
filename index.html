@@ -421,6 +421,12 @@ body.has-bn #toasts{bottom:calc(92px + env(safe-area-inset-bottom))}
 .li .nm{flex:1;font-weight:600;overflow-wrap:anywhere}
 .li .seed{font:800 13px var(--f);color:var(--mut);width:24px;text-align:center;flex:none}
 .li .seed.in{display:inline-grid;place-items:center;height:24px;border-radius:7px;background:var(--pri);color:#fff}
+.acc-li{flex-wrap:wrap;align-items:flex-start;row-gap:10px}
+.acc-li .seed{margin-top:2px}
+.acc-li .nm{flex:1 1 0;min-width:0;line-height:1.35}
+.acc-li .nm .sm{display:inline-block;margin-top:2px;font-weight:500}
+.acc-act{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%;padding-left:36px}
+.acc-act .btn{flex:0 1 auto}
 .steps{display:grid;gap:8px;padding:0;margin:0;list-style:none}
 .steps li{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--sf2);border:1px solid var(--line);font-weight:600;min-height:56px}
 .steps li b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--sf);border:1px solid var(--line2);font:800 13px var(--f);flex:none}
@@ -4026,7 +4032,7 @@ MODALS.access = p => {
   b += '<div class="sec"><div class="ghd">Organizadores com acesso</div>';
   if (!L) b += '<p class="mut">Carregando…</p>';
   else if (!L.length) b += '<p class="mut">Ninguém além de você por enquanto.</p>';
-  else b += '<div class="list">' + L.map(a => '<div class="li acc-li"><span class="seed">' + ic('users') + '</span><span class="nm"><b>' + esc(a.name || a.user || 'Organizador') + '</b>' + (a.temp ? ' <span class="chip">senha temporária</span>' : '') + '<br><span class="mut sm">' + (a.user ? 'usuário ' + esc(a.user) + ' · ' : 'e-mail · ') + (a.all === false ? 'só os campeonatos dele(a)' : 'todos os campeonatos') + (a.mng ? ' · <b>cria acessos</b>' : '') + (a.by && a.by !== S.me.uid ? ' · criado por ' + esc(staffName(a.by)) : '') + '</span></span><span class="acc-act">' + (a.user ? '<button class="btn ghost sm" data-act="accReset" data-uid="' + esc(a.uid) + '">Nova senha</button>' : '') + '<button class="btn ghost sm" data-act="accRole" data-uid="' + esc(a.uid) + '">' + (a.all === false ? 'Liberar todos' : 'Só os dele(a)') + '</button><button class="btn ghost sm" data-act="accMng" data-uid="' + esc(a.uid) + '">' + (a.mng ? 'Não pode criar acessos' : 'Pode criar acessos') + '</button><button class="btn danger sm" data-act="accDel" data-uid="' + esc(a.uid) + '">Remover</button></span></div>').join('') + '</div>';
+  else b += '<div class="list">' + L.map(a => '<div class="li acc-li"><span class="seed">' + ic('users') + '</span><span class="nm"><b>' + esc(a.name || a.user || 'Organizador') + '</b>' + (a.temp ? ' <span class="chip">senha temporária</span>' : '') + '<br><span class="mut sm">' + (a.user ? 'usuário ' + esc(a.user) + ' · ' : 'e-mail · ') + (a.all === false ? 'só os campeonatos dele(a)' : 'todos os campeonatos') + (a.mng ? ' · <b>cria acessos</b>' : '') + (a.by && a.by !== S.me.uid ? ' · criado por ' + esc(staffName(a.by)) : '') + '</span></span><span class="acc-act">' + (a.user ? '<button class="btn ghost sm" data-act="accReset" data-uid="' + esc(a.uid) + '">Nova senha</button>' : '') + '<button class="btn ghost sm" data-act="accRole" data-uid="' + esc(a.uid) + '">' + (a.all === false ? 'Liberar todos' : 'Só os dele(a)') + '</button><button class="btn ghost sm" data-act="accMng" data-uid="' + esc(a.uid) + '">' + (a.mng ? 'Tirar permissão de criar acessos' : 'Permitir criar acessos') + '</button><button class="btn danger sm" data-act="accDel" data-uid="' + esc(a.uid) + '">Remover</button></span></div>').join('') + '</div>';
   b += '</div>';
   return sheet('Organizadores', b);
 };
