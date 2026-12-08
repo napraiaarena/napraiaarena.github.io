@@ -472,7 +472,7 @@ details.rule .kv{margin:0}
 .chips.cats a{display:inline-flex;align-items:center;text-decoration:none}
 .s-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px;margin-top:30px;padding:14px;border-radius:16px;background:var(--sf3);color:var(--mut);font:600 13px var(--f);text-align:center}
 .live-dot{width:8px;height:8px;border-radius:50%;background:#12B76A;color:#12B76A;animation:pulse 1.8s infinite;flex:none}
-.preset{border:2px solid var(--sun);box-shadow:var(--sh2)}
+.preset,.sumcard{border:2px solid var(--sun);box-shadow:var(--sh2)}
 .plist{margin:0;padding-left:18px;display:grid;gap:5px;color:var(--ink2);font-size:14px}
 .lg-head{display:grid;justify-items:center;gap:8px;text-align:center;padding:4px 0 6px}
 .lg-logo{width:96px;height:96px;border-radius:50%;background:#fff;box-shadow:var(--sh2)}
@@ -493,6 +493,30 @@ button.mode{cursor:pointer}
 .dp-li{cursor:pointer;align-items:flex-start;gap:12px}
 .dp-li input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;margin:2px 0 0;padding:0;accent-color:var(--pri)}
 .dp-list .ghd{margin:14px 0 4px}
+.tie-box{margin-top:10px;padding:12px 14px;border-radius:14px;background:var(--sf2);font-size:13.5px;line-height:1.5}
+.tie-box b .ic{width:16px;height:16px;vertical-align:-3px;margin-right:6px;color:var(--pri)}
+.tie-box ul{margin:6px 0 0;padding-left:18px}
+.tie-box li{margin:4px 0}
+.tie-box .num{font-weight:800;color:var(--ink)}
+.tie-ol{margin:6px 0 0;padding-left:22px}
+.tie-ol li{margin:4px 0}
+.kv dd .kx{display:block;margin-top:3px;color:var(--mut);font-size:13px;font-weight:500;line-height:1.45}
+.seedbox{display:grid;gap:8px;padding:14px;border-radius:16px;background:var(--sf2);border:1px solid var(--line)}
+.seedbox b .ic{width:17px;height:17px;vertical-align:-3px;margin-right:6px;color:var(--pri)}
+.seed-list{display:flex;flex-wrap:wrap;gap:8px}
+.seed-it{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--sf);font:600 14px var(--f);cursor:pointer}
+.seed-it input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--pri)}
+.seed-it.on{border-color:var(--pri);box-shadow:0 0 0 2px color-mix(in srgb,var(--pri) 22%,transparent)}
+.chip.warn{background:#FDE7E7;color:#B42318}
+.copy{text-align:center;color:var(--mut);font:600 12px var(--f);padding:6px 16px 26px;letter-spacing:.2px}
+body.has-bn .copy{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+body.has-bn #app .tabc{padding-bottom:28px}
+.kv.kv-x{grid-template-columns:1fr}
+.kv.kv-x dt{padding:12px 0 0;border:0;font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+.kv.kv-x dd{padding:2px 0 12px}
+@media (min-width:760px){.kv.kv-x{grid-template-columns:minmax(150px,220px) 1fr}.kv.kv-x dt{padding:12px 14px 12px 0;border-bottom:1px solid var(--line);text-transform:none;letter-spacing:0;font-size:14px}.kv.kv-x dd{padding:12px 0}}
+.imgs{display:grid;gap:12px;margin-top:6px}
+.imgs .shareimg{width:100%;border-radius:14px;box-shadow:var(--sh)}
 </style>
 </head>
 <body>
@@ -682,6 +706,20 @@ const CRIT = {
   rnd: { label: 'Sorteio', desc: 'Sorteio automático feito na inscrição', val: null }
 };
 const SET_CRIT = new Set(['sr', 'sd', 'h2hSR']);
+/* Comparação entre grupos (classificação geral, melhores Xº colocados, índice técnico do mata-mata) */
+const XCRIT = {
+  ppg: { label: 'Pontos por jogo', desc: 'Pontos na tabela ÷ jogos disputados (justo quando os grupos têm tamanhos diferentes)', val: s => s.j ? s.pts / s.j : 0 },
+  pts: { label: 'Pontos na tabela', desc: 'Total de pontos somados nos jogos', val: s => s.pts }
+};
+const XKEYS = ['ppg', 'pts', 'v', 'pr', 'sr', 'sd', 'pd', 'pf', 'seed', 'rnd'];
+function xdef(k) { return XCRIT[k] || CRIT[k]; }
+/* Padrão (CBV): pontos por jogo → os critérios dos grupos que não dependem do confronto direto → ranking → sorteio */
+function crossList(cfg) {
+  const one = oneSet(cfg);
+  if (cfg.tbg && cfg.tbg.preset === 'custom') return cfg.tbg.list.filter(c => xdef(c.k) && !(one && SET_CRIT.has(c.k)));
+  return [{ k: 'ppg' }].concat(effCrit(cfg).filter(c => !CRIT[c.k].mini && c.k !== 'seed' && c.k !== 'rnd')).concat([{ k: 'seed' }, { k: 'rnd' }]);
+}
+function crossText(cfg) { return crossList(cfg).filter(c => !(c.k === 'seed' && !cfg.useRank)).map(c => xdef(c.k).label).join(' → '); }
 /* Em set único (fase de grupos ou pontos corridos), critérios de sets não se aplicam: sets vencidos = vitórias. */
 function oneSet(cfg) { return !!cfg && (cfg.fmt === 'groups' || cfg.fmt === 'rr') && normFmt(cfg.match).sets === 1; }
 function effCrit(cfg) { const one = oneSet(cfg); return ((cfg.tb && cfg.tb.list) || []).filter(c => CRIT[c.k] && !(one && SET_CRIT.has(c.k))); }
@@ -742,6 +780,11 @@ function normCfg(c) {
     const seen = new Set(); const uniq = list.filter(x => { const key = x.k + (x.n || ''); if (seen.has(key)) return false; seen.add(key); return true; });
     o.tb = { preset: 'custom', list: uniq.length ? uniq : clone(TB_PRESETS.cbv.list) };
   }
+  const tg = c.tbg && typeof c.tbg === 'object' ? c.tbg : { preset: 'auto' };
+  if (tg.preset === 'custom') {
+    const seen = new Set(); const list = (Array.isArray(tg.list) ? tg.list : []).filter(x => x && XKEYS.indexOf(x.k) >= 0 && !seen.has(x.k) && seen.add(x.k)).map(x => ({ k: x.k }));
+    o.tbg = list.length ? { preset: 'custom', list } : { preset: 'auto', list: [] };
+  } else o.tbg = { preset: 'auto', list: [] };
   o.woAvg = !!c.woAvg; o.retLoss = c.retLoss !== false; o.useRank = !!c.useRank; o.order = c.order === 'chave' ? 'chave' : 'fase';
   o.live = { tto: !(c.live && c.live.tto === false) };
   const s = c.sched || {};
@@ -781,7 +824,8 @@ function normTeam(x) {
   return {
     id: /^[a-z0-9]{2,40}$/i.test(String(x.id || '')) ? String(x.id) : newId('d'),
     p1: str(x.p1, 60).trim(), p2: str(x.p2, 60).trim(), nm: str(x.nm, 60).trim(), city: str(x.city, 60).trim(),
-    rnd: typeof x.rnd === 'number' && isFinite(x.rnd) ? x.rnd : rint(1e9) / 1e9
+    rnd: typeof x.rnd === 'number' && isFinite(x.rnd) ? x.rnd : rint(1e9) / 1e9,
+    cab: x.cab === true
   };
 }
 function normSponsor(s) {
@@ -853,11 +897,22 @@ function groupPlan(N, G) { const sizes = []; for (let i = 0; i < G; i++) sizes.p
 function drawGroups(t) {
   const ids = t.teams.map(x => x.id); const N = ids.length;
   const G = clampInt(t.cfg.g.n, 1, Math.max(1, Math.floor(N / 2)), 1);
-  const method = t.cfg.useRank ? t.cfg.g.method : 'random';
+  const method = t.cfg.g.method === 'pots' || t.cfg.useRank ? t.cfg.g.method : 'random';
   const groups = Array.from({ length: G }, () => []); const seq = [];
   const put = (id, g) => { groups[g].push(id); seq.push({ id, g }); };
   if (method === 'serp') {
     ids.forEach((id, i) => { const r = Math.floor(i / G), k = i % G; put(id, r % 2 === 0 ? k : G - 1 - k); });
+  } else if (method === 'pots' && t.teams.some(x => x.cab)) {
+    /* Cabeças de chave escolhidas: uma em cada grupo (na ordem da lista); as demais, sorteadas mantendo os grupos equilibrados. */
+    const seeds = t.teams.filter(x => x.cab).map(x => x.id).slice(0, G);
+    seeds.forEach((id, k) => put(id, k));
+    shuffle(ids.filter(id => seeds.indexOf(id) < 0)).forEach(id => {
+      const min = Math.min.apply(null, groups.map(g => g.length));
+      const opts = groups.map((g, i) => i).filter(i => groups[i].length === min);
+      put(id, opts[rint(opts.length)]);
+    });
+  } else if (method === 'pots' && !t.cfg.useRank) {
+    shuffle(ids).forEach((id, i) => put(id, i % G));
   } else if (method === 'pots') {
     const all = Array.from({ length: G }, (_, i) => i);
     for (let p = 0; p * G < N; p++) {
@@ -873,9 +928,12 @@ function drawGroups(t) {
 function drawBracket(t) {
   const ids = t.teams.map(x => x.id); const N = ids.length; const P = nextPow2(Math.max(2, N));
   const key = t.cfg.fmt === 'de' ? t.cfg.de.method : t.cfg.se.method;
-  const method = t.cfg.useRank ? key : 'random';
+  const method = key === 'pots' || t.cfg.useRank ? key : 'random';
   let order;
+  const cabs = t.teams.filter(x => x.cab).map(x => x.id).slice(0, Math.max(1, P / 2));
   if (method === 'serp') order = ids.slice();
+  else if (method === 'pots' && cabs.length) order = cabs.concat(shuffle(ids.filter(id => cabs.indexOf(id) < 0)));
+  else if (method === 'pots' && !t.cfg.useRank) order = shuffle(ids);
   else if (method === 'pots') { const H = Math.min(N, P >= 8 ? P / 4 : 2); order = ids.slice(0, H).concat(shuffle(ids.slice(H))); }
   else order = shuffle(ids);
   const pos = seedOrder(P);
@@ -1196,9 +1254,9 @@ function standings(t, ids, ms, R) {
   const order = [];
   partition(ids.slice().sort((x, y) => (seed.get(x) || 0) - (seed.get(y) || 0)), id => st[id].pts).forEach(grp => { if (grp.length === 1) order.push(grp[0]); else order.push.apply(order, breakTie(ctx, grp)); });
   const tied = new Set(); ctx.ties.forEach(g => g.forEach(id => tied.add(id)));
-  return { order, st, notes: ctx.notes, tied, played: done.length, total: ms.length };
+  return { order, st, notes: ctx.notes, ties: ctx.ties, tied, played: done.length, total: ms.length };
 }
-function miniTable(ctx, ids) {
+function tieMini(ctx, ids) {
   const set = new Set(ids); const st = {}; ids.forEach(id => { st[id] = blankStat(id); });
   for (const d of ctx.done) if (set.has(d.a) && set.has(d.b)) { addStat(ctx.t, st[d.a], d.o, 'a'); addStat(ctx.t, st[d.b], d.o, 'b'); }
   return st;
@@ -1211,13 +1269,14 @@ function breakTie(ctx, ids) {
     if (c.n === 3 && ids.length < 3) continue;
     if (c.k === 'seed' && !ctx.t.cfg.useRank) continue;
     let fn;
-    if (def.mini) { const ms = miniTable(ctx, ids); fn = id => def.val(ms[id]); }
+    if (def.mini) { const ms = tieMini(ctx, ids); fn = id => def.val(ms[id]); }
     else if (c.k === 'seed') fn = id => -(ctx.seed.get(id) || 0);
     else if (c.k === 'rnd') fn = id => ctx.rnd.get(id) || 0;
     else fn = id => def.val(ctx.st[id]);
     const parts = partition(ids, fn);
     if (parts.length === 1) continue;
-    ctx.notes.push({ ids: ids.slice(), k: c.k });
+    const ord = [].concat.apply([], parts);
+    ctx.notes.push({ ids: ord, k: c.k, n: c.n || 0, pts: ctx.st[ids[0]] ? ctx.st[ids[0]].pts : 0, vals: ord.map(id => c.k === 'seed' ? ctx.seed.get(id) || 0 : c.k === 'rnd' ? null : fn(id)) });
     const out = [];
     parts.forEach(p => { if (p.length === 1) out.push(p[0]); else out.push.apply(out, breakTie(ctx, p)); });
     return out;
@@ -1231,23 +1290,29 @@ function groupTables(t, R) {
 }
 function rrTable(t, R) { return standings(t, t.teams.map(x => x.id), t.matches.filter(m => m.ph === 'RR'), R); }
 function crossCmp(t) {
-  const list = effCrit(t.cfg).filter(c => !CRIT[c.k].mini && c.k !== 'seed' && c.k !== 'rnd');
+  const list = crossList(t.cfg);
   const seed = seedMap(t), rnd = new Map(t.teams.map(x => [x.id, x.rnd]));
   return (x, y) => {
-    const px = x.s.j ? x.s.pts / x.s.j : 0, py = y.s.j ? y.s.pts / y.s.j : 0;
-    if (px !== py) return py > px ? 1 : -1;
-    for (const c of list) { const vx = CRIT[c.k].val(x.s), vy = CRIT[c.k].val(y.s); if (vx !== vy) return vy > vx ? 1 : -1; }
-    if (t.cfg.useRank) { const sx = seed.get(x.id) || 0, sy = seed.get(y.id) || 0; if (sx !== sy) return sx - sy; }
+    for (const c of list) {
+      if (c.k === 'seed') { if (!t.cfg.useRank) continue; const sx = seed.get(x.id) || 0, sy = seed.get(y.id) || 0; if (sx !== sy) return sx - sy; continue; }
+      if (c.k === 'rnd') { const rx = rnd.get(x.id) || 0, ry = rnd.get(y.id) || 0; if (rx !== ry) return ry > rx ? 1 : -1; continue; }
+      const vx = xdef(c.k).val(x.s), vy = xdef(c.k).val(y.s); if (vx !== vy) return vy > vx ? 1 : -1;
+    }
     const rx = rnd.get(x.id) || 0, ry = rnd.get(y.id) || 0;
     return ry > rx ? 1 : ry < rx ? -1 : 0;
   };
 }
 function groupsDone(t, R) { R = R || resolver(t); const gm = t.matches.filter(m => m.ph === 'G'); return gm.length > 0 && gm.every(m => R.state(m) === 'done'); }
+/* Classificação geral: junta os grupos sem nunca inverter a ordem de dentro de um grupo
+   (a cada passo, compara as primeiras duplas ainda não colocadas de cada grupo). */
 function geralList(t, tabs) {
-  const cmp = crossCmp(t); const all = [];
-  tabs.forEach(g => g.order.forEach((id, p) => all.push({ id, s: g.st[id], g: g.id, pos: p + 1, tier: 0 })));
-  const ppg = e => e.s.j ? e.s.pts / e.s.j : 0;
-  all.sort((x, y) => (x.g === y.g && ppg(x) === ppg(y)) ? x.pos - y.pos : cmp(x, y));
+  const cmp = crossCmp(t); const heads = tabs.map(g => ({ g, i: 0 })); const all = [];
+  for (;;) {
+    let best = null;
+    heads.forEach(h => { if (h.i >= h.g.order.length) return; const id = h.g.order[h.i]; const e = { id, s: h.g.st[id], g: h.g.id, pos: h.i + 1, tier: 0 }; if (!best || cmp(e, best.e) < 0) best = { h, e }; });
+    if (!best) break;
+    all.push(best.e); best.h.i++;
+  }
   return all;
 }
 function qualifiedList(t, R) {
@@ -1635,6 +1700,29 @@ function waText(t, kind) {
     const next = playOrder(t).filter(m => { const s = R.state(m); return s === 'ready' || s === 'wait'; }).slice(0, 20);
     if (!next.length) L.push('Nenhum jogo pendente.');
     next.forEach(m => { const p = R.part(m); const when = [t.cfg.multi ? dateDay(matchDate(t, m)) : '', m.time, m.court ? 'Quadra ' + m.court : ''].filter(Boolean).join(' · '); L.push('▫️ J' + m.n + (when ? ' · ' + when : '') + ' · ' + phaseLabel(t, m)); L.push('   ' + nm(p[0]) + ' x ' + nm(p[1])); });
+  } else if (kind === 'full') {
+    const medal = ['🥇', '🥈', '🥉'];
+    L.push('📣 *RESUMO COMPLETO*');
+    if (fr) { L.push(''); L.push('🏆 *Colocação final*'); fr.forEach(g => g.ids.forEach(id => L.push((g.pos <= 3 ? medal[g.pos - 1] : g.pos + 'º') + ' ' + (g.pos === 1 ? '*' + nm(id) + '*' : nm(id))))); }
+    else if (champ) { L.push(''); L.push('🏆 *Campeã(o):* ' + nm(champ)); }
+    else { const p = progress(t, R); L.push(''); L.push('📊 ' + stageLabel(t, R) + ' · ' + p.done + ' de ' + p.total + ' jogos'); }
+    const ko = playOrder(t).filter(m => m.ph === 'K' && R.state(m) !== 'bye' && R.state(m) !== 'void');
+    if (ko.length) {
+      L.push(''); L.push('🧩 *Mata-mata*'); let lb0 = '';
+      ko.forEach(m => { const lb = phaseLabel(t, m); if (lb !== lb0) { L.push('_' + lb + '_'); lb0 = lb; } if (R.state(m) === 'done') L.push(resLine(m)); else { const p = R.part(m); L.push('▫️ J' + m.n + ' · ' + nm(p[0]) + ' x ' + nm(p[1])); } });
+    }
+    if (t.cfg.fmt === 'rr' && t.matches.length) { L.push(''); L.push('📋 *Tabela*'); tableLines(rrTable(t, R)).forEach(x => L.push(x)); }
+    if (t.cfg.fmt === 'groups') {
+      groupTables(t, R).forEach(g => { L.push(''); L.push('📋 *Grupo ' + g.id + '*'); tableLines(g).forEach(x => L.push(x)); });
+      if (t.cfg.g.geral) { const q = qualifiedList(t, R); L.push(''); L.push('🏅 *Classificação geral* (avançaram ' + q.K + ')'); q.geral.forEach((e, i) => L.push((i < q.K ? '✅ ' : '') + (i + 1) + '. ' + nm(e.id) + ' · ' + e.s.pts + ' pts · Grupo ' + e.g)); }
+    }
+    const gm = playOrder(t).filter(m => (m.ph === 'G' || m.ph === 'RR') && R.state(m) === 'done');
+    if (gm.length) {
+      L.push(''); L.push('✅ *' + (t.cfg.fmt === 'groups' ? 'Todos os jogos da fase de grupos' : 'Todos os jogos') + '*'); let lb0 = '';
+      gm.forEach(m => { const lb = m.ph === 'G' ? 'Grupo ' + m.g : phaseLabel(t, m); if (lb !== lb0) { L.push('_' + lb + '_'); lb0 = lb; } L.push(resLine(m)); });
+    }
+    const wo = t.matches.filter(m => R.state(m) === 'done' && R.outcome(m) && R.outcome(m).kind === 'wo').length;
+    const p2 = progress(t, R); L.push(''); L.push('🔢 ' + p2.done + ' jogos disputados' + (wo ? ' · ' + wo + ' W.O.' : '') + ' · ' + t.teams.length + ' duplas');
   } else if (kind === 'chave') {
     L.push('🧩 *CHAVEAMENTO*');
     const ko = playOrder(t).filter(m => m.ph === 'K' && R.state(m) !== 'bye' && R.state(m) !== 'void');
@@ -1723,13 +1811,14 @@ function rulesTemplate(t) {
   fmtSentences(t).forEach(x => L.push('• ' + x));
   if (c.multi) { const cl = calLines(t); L.push(cl.length ? '• Campeonato em vários dias:' : '• Campeonato em vários dias. As datas dos jogos serão divulgadas aqui.'); cl.forEach(x => L.push('• ' + x + '.')); if (c.fmt === 'groups' || c.fmt === 'rr') L.push('• A classificação soma os resultados de todas as rodadas.'); }
   if (c.fmt === 'groups') {
-    L.push('• ' + (c.g.n === 1 ? 'Grupo único' : c.g.n + ' grupos') + ': dentro de cada grupo, todas as duplas se enfrentam.');
+    L.push('• As duplas são divididas em grupos no sorteio, de acordo com o número de inscritas, com grupos do tamanho mais parecido possível. Dentro de cada grupo, todas as duplas se enfrentam.');
     L.push(c.g.geral ? '• Avançam as ' + c.g.k + ' melhores duplas na classificação geral (somando todos os grupos).' : '• Classificam-se as ' + c.g.q + ' melhores de cada grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '') + '.');
   }
   if (c.fmt === 'groups' || c.fmt === 'rr') {
     L.push('', '🔸 Classificação');
     const st = scoreText(c); L.push('• Pontuação: ' + st + '.');
-    const tb = tbText(c); if (tb) L.push('• Critérios de desempate: ' + tb + '.');
+    const tb = tbText(c); if (tb) L.push('• Critérios de desempate' + (c.fmt === 'groups' ? ' dentro do grupo' : '') + ': ' + tb + '.');
+    if (c.fmt === 'groups' && (c.g.geral || c.g.x || c.g.ko === 'index')) L.push('• Comparação entre duplas de grupos diferentes: ' + crossText(c) + '.');
   }
   const targets = new Set(); pf.forEach(x => { const n = normFmt(x[1]); targets.add(n.pts); if (n.sets === 3) targets.add(n.tb); });
   L.push('', '🔸 Troca de lado e tempos');
@@ -1770,6 +1859,40 @@ function makeSample() {
   const gm = playOrder(t).filter(m => m.ph === 'G');
   gm.slice(0, gm.length - 5).forEach(m => { const p = R.part(m); m.res = { type: 'normal', sets: randomResult(t.cfg.match), out: null, pa: p[0], pb: p[1], f: normFmt(t.cfg.match), at: Date.now() }; });
   t.news = [{ id: newId('n'), at: Date.now(), text: 'Bem-vindos! Este é um campeonato de exemplo para você conhecer o app.' }];
+  t.spons = [];
+  return t;
+}
+/* ---------- Simulação de desempate (só para o organizador; nunca vai para o público) ---------- */
+function makeTieDemo() {
+  const t = newTournament({ name: 'Simulação de desempate', cat: 'Só para o organizador', place: 'Simulação', date: todayISO() });
+  t.sample = true; t.pub = false;
+  const names = [['Ana', 'Alice'], ['Aline', 'Amanda'], ['Ariane', 'Aurora'], ['Agatha', 'Antônia'], ['Bia', 'Bruna'], ['Bárbara', 'Betina'], ['Beatriz', 'Brenda'], ['Bianca', 'Berenice'], ['Carla', 'Camila'], ['Cecília', 'Clara'], ['Cíntia', 'Cristina'], ['Celina', 'Catarina']];
+  t.teams = names.map(p => normTeam({ p1: p[0], p2: p[1] }));
+  const s21 = normFmt({ sets: 1, pts: 21 });
+  Object.assign(t.cfg, { fmt: 'groups', match: s21, ko: s21, semi: s21, fin: s21, scoring: { preset: 'cbv' }, tb: { preset: 'cbv' }, tbg: { preset: 'auto' } });
+  t.cfg.g = Object.assign({}, t.cfg.g, { n: 3, geral: true, k: 6, third: true, method: 'random' });
+  t.cfg = normCfg(t.cfg);
+  const id = i => t.teams[i].id;
+  applyGroups(t, [[id(0), id(1), id(2), id(3)], [id(4), id(5), id(6), id(7)], [id(8), id(9), id(10), id(11)]], { method: 'random', seq: [] });
+  const R = resolver(t);
+  const play = (x, y, sx, sy) => {
+    const m = t.matches.find(q => q.ph === 'G' && ((q.a.t === id(x) && q.b.t === id(y)) || (q.a.t === id(y) && q.b.t === id(x)))); if (!m) return;
+    const p = R.part(m); const flip = p[0] !== id(x);
+    m.res = { type: 'normal', sets: [flip ? [sy, sx] : [sx, sy]], out: null, pa: p[0], pb: p[1], f: s21, at: Date.now() };
+  };
+  // Grupo A: três duplas com 5 pontos (uma venceu a outra em círculo) → pontos average
+  play(0, 1, 21, 15); play(1, 2, 21, 19); play(2, 0, 21, 18); play(0, 3, 21, 10); play(1, 3, 21, 17); play(2, 3, 21, 12);
+  // Grupo B: B2 venceu B1, mas B1 tem pontos average melhor; B3 e B4 empatam em tudo → sorteio
+  play(5, 4, 21, 19); play(4, 6, 21, 8); play(4, 7, 21, 9); play(6, 5, 21, 19); play(5, 7, 21, 18); play(7, 6, 21, 19);
+  // Grupo C: sem empate
+  play(8, 9, 21, 17); play(8, 10, 21, 14); play(8, 11, 21, 11); play(9, 10, 21, 16); play(9, 11, 21, 15); play(10, 11, 21, 18);
+  numberMatches(t);
+  t.notes = 'Simulação só para você entender o desempate: não aparece para o público e não entra no ranking.\n' +
+    '• Grupo A: Ana/Alice, Aline/Amanda e Ariane/Aurora terminaram com 5 pontos (cada uma venceu uma das outras). Quem decide é o pontos average (pontos feitos ÷ sofridos).\n' +
+    '• Grupo B: Bárbara/Betina venceu Bia/Bruna no confronto direto, mas no critério da CBV vale o pontos average, e Bia/Bruna fica em 1º. Beatriz/Brenda e Bianca/Berenice empataram em tudo e foram separadas por sorteio.\n' +
+    '• Classificação geral: avançam 6. Entre as duplas com 5 pontos, Aline/Amanda tem o pior pontos average e fica de fora.\n' +
+    'Experimente: em Ajustes → Pontuação e desempate, troque para "Confronto direto primeiro" e veja a tabela mudar.';
+  t.news = [{ id: newId('n'), at: Date.now(), text: 'Simulação de desempate: abra a aba Tabela para ver cada empate explicado.' }];
   t.spons = [];
   return t;
 }
@@ -1878,7 +2001,10 @@ const STANDALONE = !SITE && location.protocol === 'file:';
 function pubList() { return Object.values(S.ts).filter(t => t.pub); }
 /* No site: o dono (ADMIN_UID) faz tudo; ajudantes podem ter todos os campeonatos ("all") ou só os seus ("own", lista eds). */
 function isOwnerUser() { return SITE ? !!(S.mode === 'owner' && S.me && S.me.role === 'owner') : S.mode === 'owner' || S.mode === 'local'; }
-function canEditT(t) { if (!SITE || !S.me) return true; if (S.me.role === 'owner' || S.me.role === 'all') return true; return !!(t && (t.eds || []).indexOf(S.me.uid) >= 0); }
+function canEditT(t) { if (!SITE || !S.me) return true; if (S.me.role === 'owner' || S.me.role === 'all') return true; return !!(t && ((t.eds || []).indexOf(S.me.uid) >= 0 || (S.grants && S.grants.has(t.id)))); }
+/* Quem pode criar acessos: o dono, e organizadores marcados com "pode criar acessos" (só para os campeonatos deles). */
+function canManage() { return SITE && S.mode === 'owner' && !!S.me && !S.me.temp && (S.me.role === 'owner' || S.me.mng === true); }
+function myTs() { return Object.values(S.ts).filter(t => !t.sample && S.me && (t.eds || []).indexOf(S.me.uid) >= 0); }
 const canEdit = () => isAdmin() && !UI.preview && !(SITE && S.me && S.me.temp) && (UI.route !== 't' || canEditT(S.ts[UI.tid]));
 const simpleView = () => UI.preview || (!canEdit() && !UI.full);
 const LS = {
@@ -2137,9 +2263,19 @@ async function bootSite() {
     if (u && !me) { F.signOut(F.auth).catch(() => { /* já saiu */ }); return; }
     const was = S.mode;
     S.mode = u ? 'owner' : 'viewer'; S.me = me; S.auth = u ? { user: me.name || u.email || 'organizador' } : null; S.authLoaded = true;
+    if (typeof STAFF !== 'undefined' && (!me || was !== 'owner')) { STAFF.list = null; STAFF.grants = null; }
+    subGrants();
     if (was !== S.mode) { if (S.mode === 'owner') { UI.preview = false; UI.full = false; } render(); }
     if (me && me.temp && !(UI.modal && UI.modal.kind === 'newpw')) { closeAllModals(); openModal('newpw', {}); }
   });
+}
+/* Liberações feitas por organizadores que criam acessos: grants/<campeonato>_<usuário> */
+let GRANTS_OFF = null;
+function subGrants() {
+  if (GRANTS_OFF) { try { GRANTS_OFF(); } catch (e) { /* já encerrada */ } GRANTS_OFF = null; }
+  S.grants = new Set();
+  const F = S.fb; if (!F || !S.me || S.me.role === 'owner') return;
+  GRANTS_OFF = F.onSnapshot(F.query(F.collection(F.db, 'grants'), F.where('uid', '==', S.me.uid)), snap => { S.grants = new Set(snap.docs.map(d => (d.data() || {}).tid).filter(Boolean)); softRender(); }, () => { /* sem liberações */ });
 }
 /* Organizadores: o dono (ADMIN_UID) e quem tiver um documento admins/<UID> no Firestore
    ({ name, user, all, temp }: "all" = todos os campeonatos; "temp" = ainda com senha temporária). */
@@ -2151,7 +2287,7 @@ async function staffOf(u) {
     try {
       const snap = await F.getDoc(F.doc(F.db, 'admins/' + u.uid)); if (!snap.exists()) return null;
       const d = snap.data() || {};
-      return { uid: u.uid, role: d.all === false ? 'own' : 'all', name: String(d.name || d.nome || d.user || u.email || 'organizador').slice(0, 60), user: String(d.user || ''), temp: d.temp === true };
+      return { uid: u.uid, role: d.all === false ? 'own' : 'all', name: String(d.name || d.nome || d.user || u.email || 'organizador').slice(0, 60), user: String(d.user || ''), temp: d.temp === true, mng: d.mng === true, by: String(d.by || '') };
     } catch (e) { const c = String(e && e.code || ''); if (/permission/.test(c)) return null; await sleep(800); }
   }
   return null;
@@ -2202,7 +2338,7 @@ function syncSubs() {
 /* ---------- Rotas ---------- */
 function routeFromHash() {
   let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { h = ''; }
-  if (/^t[a-z0-9]{6,40}$/.test(h)) { UI.route = 't'; if (UI.tid !== h) { UI.tid = h; UI.tab = null; UI.f = { ph: 'all', st: 'all', q: '' }; UI.draft = null; UI.sel = null; } }
+  if (/^t[a-z0-9]{6,40}$/.test(h)) { UI.route = 't'; if (UI.tid !== h) { UI.tid = h; UI.tab = UI.nextTab || null; UI.f = { ph: 'all', st: 'all', q: '' }; UI.draft = null; UI.sel = null; } UI.nextTab = null; }
   else if (h === 'novo') UI.route = 'new';
   else if (SITE && h === 'entrar') { UI.route = 'home'; UI.wantLogin = true; }
   else UI.route = 'home';
@@ -2243,7 +2379,7 @@ function render() {
     h = '<div class="wrap tabc">' + note('warn', 'Algo inesperado aconteceu ao mostrar esta tela. Seus dados estão salvos.<div style="margin-top:8px"><button class="btn soft sm" data-act="home">Voltar ao início</button></div>') + '</div>';
     if (window.console) console.error(e);
   }
-  $('#app').innerHTML = h;
+  $('#app').innerHTML = h + '<footer class="copy">Copyright © 2026–2027 Ronan Bernartt</footer>';
   document.body.classList.toggle('has-bn', !!$('#app .bn'));
   updSave();
   restoreView(v);
@@ -2298,6 +2434,7 @@ function viewHome() {
   if (S.mode === 'local' && S.localWhy !== 'standalone') h += note('warn', 'Modo deste aparelho: os dados ficam só neste navegador. Baixe backups com frequência.');
   if (S.mode === 'owner' && S.authLoaded && !S.auth) h += '<div class="card stack preset"><header>' + ic('lock') + '<h3>Crie o acesso do organizador</h3></header><p>Para editar, crie um usuário e uma senha. Quem abre o link, inclusive você sem entrar, vê só a página do público.</p><div class="row"><button class="btn sun" data-act="login">' + ic('lock') + 'Criar login e senha</button></div></div>';
   if (UI.homeTab !== 'rank' && open2Pending()) h += open2Card();
+  if (UI.homeTab !== 'rank' && canEdit() && S.loaded && !S.ts['tsimdesempate1'] && !LS.get('tieDemoOff')) h += '<div class="card stack sumcard"><header>' + ic('table') + '<h3>Entenda o desempate</h3></header><p>Uma simulação de campeonato com empates de verdade: três duplas empatadas, confronto direto contra pontos average, sorteio e classificação geral. Só você vê; não aparece para o público.</p><div class="row"><button class="btn sun" data-act="tieDemo">' + ic('play') + 'Abrir simulação</button><button class="btn ghost" data-act="tieDemoOff">Agora não</button></div></div>';
   if (UI.homeTab === 'rank') h += viewRanking();
   else if (!items.length) {
     h += '<div class="card empty">' + courtSVG() + '<h2>' + (canEdit() ? 'Monte seu primeiro campeonato' : 'Nenhum campeonato publicado ainda') + '</h2><p class="mut" style="max-width:520px">' + (canEdit() ? 'Cadastre as duplas, faça o sorteio e lance os resultados. A classificação, a chave e o texto para WhatsApp se atualizam sozinhos.' : 'Assim que o organizador criar um campeonato, ele aparece aqui.') + '</p>' +
@@ -2305,7 +2442,8 @@ function viewHome() {
   } else {
     h += '<div class="grid3">' + items.map(x => tcard(x)).join('') + '</div>';
   }
-  if (SITE && canEdit() && isOwnerUser()) h += '<div class="card"><header>' + ic('users') + '<h3>Organizadores</h3></header><p class="mut sm" style="margin-bottom:12px">Dê acesso a outras pessoas com usuário e senha temporária, sem precisar de e-mail. Elas criam e gerenciam campeonatos; só você cria e remove acessos.</p><div class="row"><button class="btn soft" data-act="access">' + ic('users') + 'Gerenciar acessos</button></div></div>';
+  if (SITE && canEdit() && isOwnerUser()) h += '<div class="card"><header>' + ic('users') + '<h3>Organizadores</h3></header><p class="mut sm" style="margin-bottom:12px">Dê acesso a outras pessoas com usuário e senha temporária, sem precisar de e-mail. Você escolhe se cada uma gerencia todos os campeonatos ou só os dela, e se pode criar acessos para os campeonatos dela.</p><div class="row"><button class="btn soft" data-act="access">' + ic('users') + 'Gerenciar acessos</button></div></div>';
+  else if (SITE && canManage()) h += '<div class="card"><header>' + ic('users') + '<h3>Ajudantes</h3></header><p class="mut sm" style="margin-bottom:12px">Crie acessos para quem vai ajudar nos seus campeonatos. Eles só editam os campeonatos que você liberar.</p><div class="row"><button class="btn soft" data-act="access">' + ic('users') + 'Gerenciar ajudantes</button></div></div>';
   if (SITE && canEdit() && S.me && S.me.role !== 'owner') h += '<p class="mut sm" style="margin:0 0 14px">Conectado como <b>' + esc(S.me.name) + '</b> · ' + (S.me.role === 'all' ? 'pode gerenciar todos os campeonatos' : 'pode gerenciar os campeonatos que criar e os liberados para você') + '.</p>';
   if (canEdit()) h += '<div class="card"><header>' + ic('shield') + '<h3>Backups e arquivos</h3></header><p class="mut sm" style="margin-bottom:12px">' + (S.mode === 'owner' ? 'Tudo é salvo na nuvem a cada alteração, com cópias automáticas a cada 3 minutos e antes de passos importantes. Uma cópia extra fica neste aparelho.' : 'Os dados ficam neste navegador, com cópias automáticas. Baixe um backup para guardar fora daqui.') + '</p><div class="row"><button class="btn soft" data-act="backups">' + ic('refresh') + 'Restaurar cópias</button><button class="btn ghost" data-act="exportAll">' + ic('download') + 'Baixar backup (.json)</button><label class="btn ghost">' + ic('upload') + 'Importar backup<input type="file" accept=".json,application/json" data-ch="importFile" hidden></label>' + (items.length ? '<button class="btn ghost" data-act="sample">' + ic('play') + 'Criar exemplo</button>' : '') + (S.mode === 'owner' && S.auth ? '<button class="btn ghost" data-act="logout">' + ic('lock') + 'Sair da área do organizador</button>' : '') + '</div></div>';
   if (S.mode === 'owner' && !isAdmin()) h += '<div class="s-foot"><span>Você está vendo a página do público.</span><button type="button" class="link" data-act="login">' + ic('lock') + 'Área do organizador</button></div>';
@@ -2475,7 +2613,7 @@ function viewSimple(t) {
   const done = t.matches.filter(m => R.state(m) === 'done').sort((a, b) => (b.res.at || 0) - (a.res.at || 0) || b.n - a.n);
   if (done.length) { const n = UI.sAll.res ? done.length : 6; h += '<div class="sec">' + secH('Resultados', 'check') + mlist(t, done.slice(0, n), R, tm) + simpleMore('res', done.length, 6) + '</div>'; }
   const mine = rulesHTML(t, false);
-  h += '<div class="sec">' + secH('Regulamento', 'book') + '<div class="stack" style="gap:10px"><details class="rule"><summary>Formato e pontuação</summary><div class="rule-b"><dl class="kv">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>').join('') + '</dl></div></details>' + mine + '</div></div>';
+  h += '<div class="sec">' + secH('Regulamento', 'book') + '<div class="stack" style="gap:10px"><details class="rule"><summary>Formato e pontuação</summary><div class="rule-b"><dl class="kv kv-x">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + (x[2] ? '<span class="kx">' + esc(x[2]) + '</span>' : '') + '</dd>').join('') + '</dl></div></details>' + mine + '</div></div>';
   h += '<div class="s-foot"><span class="live-dot"></span><span>Esta página atualiza sozinha' + (t.updatedAt ? ' · última mudança ' + esc(ago(t.updatedAt)) : '') + '</span>' + (S.mode === 'viewer' ? '<button type="button" class="link" data-act="fullView">Ver versão completa</button>' : '') + (S.mode === 'owner' && !isAdmin() ? '<button type="button" class="link" data-act="login">' + ic('lock') + 'Área do organizador</button>' : '') + '</div>';
   return h + '</div>';
 }
@@ -2557,10 +2695,12 @@ function mlist(t, ms, R, tm) { return '<div class="mlist">' + ms.map(m => mrow(t
 /* ---------- Início ---------- */
 function tabInicio(t, R) {
   const tm = teamMap(t); let h = '';
-  if (t.sample) h += note('info', 'Campeonato de exemplo com duplas fictícias.' + (canEdit() ? ' Apague quando quiser em Ajustes.' : '')) + '<div style="height:14px"></div>';
+  if (t.sample && t.id === 'tsimdesempate1') h += note('info', esc(t.notes).replace(/\n/g, '<br>') + (canEdit() ? '<div style="margin-top:8px"><button class="btn soft sm" data-act="tab" data-k="class">' + ic('table') + 'Ver a tabela com os empates</button></div>' : '')) + '<div style="height:14px"></div>';
+  else if (t.sample) h += note('info', 'Campeonato de exemplo com duplas fictícias.' + (canEdit() ? ' Apague quando quiser em Ajustes.' : '')) + '<div style="height:14px"></div>';
   const fr = finalRanking(t, R); const ch = champion(t, R);
   if (fr) h += podiumCard(t, fr, tm);
   else if (ch) h += '<div class="card"><div class="champ" style="font-size:18px">' + ic('trophy') + '<span>Campeão: ' + tn(t, ch, tm) + '</span></div></div>';
+  if (isFinished(t, R)) h += '<div class="card stack sumcard" style="margin-top:14px"><header>' + ic('msg') + '<h3>Resumo completo do campeonato</h3></header><p>Colocação final e vencedores, todos os jogos e placares, tabelas e mata-mata, prontos para o WhatsApp.</p><div class="row"><button class="btn sun" data-act="shareFull" data-k="img">' + ic('image') + 'Enviar em imagens</button><button class="btn ghost" data-act="shareFull" data-k="txt">' + ic('msg') + 'Enviar em texto</button></div></div>';
   if (t.stage === 'setup') h += setupCard(t);
   const order = playOrder(t);
   const live = order.filter(m => R.state(m) === 'ready' && liveOf(t, m));
@@ -2681,6 +2821,37 @@ function tabJogos(t, R) {
 }
 
 /* ---------- Classificação ---------- */
+function critVal(k, v) {
+  if (v === null || v === undefined) return 'sorteio';
+  if (k === 'seed') return 'nº ' + v + ' da lista';
+  if (k === 'pr' || k === 'sr' || k === 'h2hPR' || k === 'h2hSR') return avgStr(v);
+  if (k === 'pd' || k === 'sd') return signed(v);
+  if (k === 'h2h') return v + ' pt' + (v === 1 ? '' : 's') + ' entre elas';
+  if (k === 'ppg') return String(Math.round(v * 100) / 100).replace('.', ',');
+  return String(v);
+}
+function tieNoteHTML(t, n, tm) {
+  const names = n.ids.map(id => tn(t, id, tm));
+  const lead = n.pts !== undefined ? 'Empate em ' + n.pts + ' ponto' + (n.pts === 1 ? '' : 's') + ' entre ' : 'Empate entre ';
+  const how = n.k === 'rnd' ? 'decidido por <b>sorteio</b> (empate em todos os critérios anteriores): ' + names.join(' à frente de ') : 'decidido por <b>' + esc(CRIT[n.k].label) + '</b>: ' + names.map((nm, i) => nm + ' <span class="num">' + esc(critVal(n.k, n.vals ? n.vals[i] : null)) + '</span>').join(' · ');
+  return '<li>' + lead + names.join(', ').replace(/, ([^,]*)$/, ' e $1') + ' → ' + how + '.</li>';
+}
+/* Explicação completa do desempate deste campeonato (aba Tabela) */
+function tieExplain(t) {
+  const c = t.cfg; const one = oneSet(c);
+  const li = (lab, desc) => '<li><b>' + esc(lab) + '</b>' + (desc ? ' <span class="mut">— ' + esc(desc) + '</span>' : '') + '</li>';
+  let h = '<p>A tabela é ordenada pelos <b>pontos</b> (' + esc(scoreText(c)) + '). Se duas ou mais duplas empatarem em pontos, vale o 1º critério; se continuar o empate, o 2º, e assim por diante.</p>';
+  const gl = effCrit(c).filter(x => !(x.k === 'seed' && !c.useRank));
+  h += '<p style="margin-top:10px"><b>' + (c.fmt === 'groups' ? 'Empate dentro do grupo' : 'Empate na tabela') + '</b> <span class="chip">' + esc(c.tb.preset === 'custom' ? 'Personalizado' : TB_PRESETS[c.tb.preset].label) + '</span></p><ol class="tie-ol">' + gl.map(x => li(critLabel(x), CRIT[x.k].mini ? CRIT[x.k].desc + ' (só os jogos entre as empatadas)' : CRIT[x.k].desc)).join('') + '</ol>';
+  if (c.fmt === 'groups') {
+    const xl = crossList(c).filter(x => !(x.k === 'seed' && !c.useRank));
+    const where = c.g.geral ? 'na classificação geral' : c.g.x ? 'na disputa pelos melhores ' + (c.g.q + 1) + 'º colocados' : 'para montar a chave do mata-mata';
+    h += '<p style="margin-top:10px"><b>Comparação entre grupos diferentes</b> <span class="mut">(' + esc(where) + ')</span> <span class="chip">' + (c.tbg.preset === 'custom' ? 'Personalizado' : 'Padrão CBV') + '</span></p><ol class="tie-ol">' + xl.map(x => li(xdef(x.k).label, xdef(x.k).desc)).join('') + '</ol><p class="mut sm">Duplas de grupos diferentes não se enfrentaram, então o confronto direto não entra aqui. A ordem de dentro de cada grupo nunca é invertida.</p>';
+  }
+  if (one) h += '<p class="mut sm" style="margin-top:8px">Jogos em set único: critérios de sets (sets average, saldo de sets) não se aplicam.</p>';
+  h += '<p class="mut sm" style="margin-top:6px">' + (c.woAvg ? 'Placares de W.O. e abandono entram nos averages.' : 'Pontos de W.O. e de desistência não entram no pontos average, como no regulamento da CBV.') + '</p>';
+  return h;
+}
 function critText(t) {
   const cr = tbText(t.cfg);
   return 'Pontos: ' + scoreText(t.cfg) + '.' + (cr ? ' Desempate: ' + cr + '.' : '');
@@ -2692,8 +2863,9 @@ function stTable(t, s, tm, marks, gtag) {
     const x = s.st[id]; const mk = marks ? marks.get(id) || '' : '';
     return '<tr class="' + mk + '"><td class="l sticky tm"><div class="tmc"><span class="pos">' + (i + 1) + '</span>' + av(t, id, tm) + '<span class="b">' + tn(t, id, tm) + (gtag && gtag.get(id) ? '<small class="gt">' + esc(gtag.get(id)) + '</small>' : '') + '</span>' + (s.tied.has(id) ? ' <span class="chip">empate</span>' : '') + '</div></td><td class="pts">' + x.pts + '</td><td>' + x.j + '</td><td>' + x.v + '</td><td>' + x.d + '</td>' + (one ? '' : '<td>' + x.sw + ':' + x.sl + '</td><td>' + avgStr(ratio(x.sw, x.sl)) + '</td>') + '<td>' + x.pf + ':' + x.pa + '</td>' + (one ? '<td>' + signed(x.pf - x.pa) + '</td>' : '') + '<td>' + avgStr(ratio(x.pf, x.pa)) + '</td><td><span class="form">' + x.form.slice(-4).map(f => '<i class="' + (f === 'V' ? 'v' : 'd') + '"></i>').join('') + '</span></td></tr>';
   }).join('');
-  const notes = (s.played ? s.notes : []).filter(n => n.ids.length >= 2).map(n => 'Desempate entre ' + n.ids.map(id => tn(t, id, tm)).join(', ') + ': ' + esc(CRIT[n.k].label) + '.');
-  return '<div class="scroll" data-keep="tb' + esc(s.id || 'rr') + '"><table class="tbl">' + head + '<tbody>' + body + '</tbody></table></div>' + (notes.length ? '<p class="tnote">' + notes.join('<br>') + '</p>' : '');
+  const notes = (s.played ? s.notes : []).filter(n => n.ids.length >= 2).map(n => tieNoteHTML(t, n, tm));
+  const open = (s.played ? s.ties || [] : []).filter(g => g.length >= 2).map(g => '<li>' + g.map(id => tn(t, id, tm)).join(' e ') + ' seguem empatadas em todos os critérios até agora.</li>');
+  return '<div class="scroll" data-keep="tb' + esc(s.id || 'rr') + '"><table class="tbl">' + head + '<tbody>' + body + '</tbody></table></div>' + (notes.length || open.length ? '<div class="tie-box"><b>' + ic('info') + 'Como os empates foram decididos</b><ul>' + notes.join('') + open.join('') + '</ul></div>' : '');
 }
 function tabClass(t, R) {
   if (!t.matches.length) return tabHead('Classificação') + noMatches(t);
@@ -2711,16 +2883,16 @@ function tabClass(t, R) {
       const st = {}; q.tabs.forEach(g => Object.assign(st, g.st));
       const gtag = new Map(q.geral.map(e => [e.id, 'Grupo ' + e.g + ' · ' + e.pos + 'º']));
       const S2 = { id: 'geral', order: q.geral.map(e => e.id), st, tied: new Set(), notes: [], played: q.tabs.reduce((a, g) => a + g.played, 0) };
-      h += '<div class="card"><header>' + ic('table') + '<h3>Classificação geral</h3><span class="sp"></span><span class="chip pri">' + q.K + ' avançam</span></header>' + stTable(t, S2, tm, marks, gtag) + '<p class="tnote">Comparação entre grupos: pontos por jogo, depois os critérios de desempate.</p></div><div style="height:14px"></div>';
+      h += '<div class="card"><header>' + ic('table') + '<h3>Classificação geral</h3><span class="sp"></span><span class="chip pri">' + q.K + ' avançam</span></header>' + stTable(t, S2, tm, marks, gtag) + '<p class="tnote">Comparação entre grupos: ' + esc(crossText(t.cfg)) + '. A ordem de dentro de cada grupo é mantida.</p></div><div style="height:14px"></div>';
     }
     h += '<div class="grid2">' + q.tabs.map(g => '<div class="card"><header><h3>Grupo ' + esc(g.id) + '</h3><span class="sp"></span><span class="mut sm">' + g.played + '/' + g.total + ' jogos</span><button class="btn ghost sm icon" data-act="img" data-kind="class" data-g="' + esc(g.id) + '" aria-label="Imagem do grupo ' + esc(g.id) + '">' + ic('image') + '</button></header>' + stTable(t, g, tm, marks) + '</div>').join('') + '</div>';
     h += '<div class="legend">' + (q.geral ? '<span><i></i>Avançam pela classificação geral (' + q.K + ')</span>' : '<span><i></i>Classificadas (' + t.cfg.g.q + ' por grupo)</span>' + (t.cfg.g.x ? '<span><i class="x"></i>Entre os ' + t.cfg.g.x + ' melhores ' + (t.cfg.g.q + 1) + 'º colocados</span>' : '')) + '</div>';
     if (!q.geral && t.cfg.g.x) {
       const all = q.extra.concat(q.extraOut);
-      h += '<div class="sec card"><header><h3>Disputa pelos melhores ' + (t.cfg.g.q + 1) + 'º colocados</h3></header><div class="list">' + all.map((e, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span>' + av(t, e.id, tm) + '<span class="nm">' + tn(t, e.id, tm) + ' <span class="mut sm">(' + e.pos + 'º do grupo ' + esc(e.g) + ')</span></span><span class="num b">' + e.s.pts + ' pts</span>' + (i < t.cfg.g.x ? '<span class="chip sun">Classifica</span>' : '') + '</div>').join('') + '</div><p class="tnote">Comparação entre grupos: pontos por jogo, depois os critérios de desempate gerais.</p></div>';
+      h += '<div class="sec card"><header><h3>Disputa pelos melhores ' + (t.cfg.g.q + 1) + 'º colocados</h3></header><div class="list">' + all.map((e, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span>' + av(t, e.id, tm) + '<span class="nm">' + tn(t, e.id, tm) + ' <span class="mut sm">(' + e.pos + 'º do grupo ' + esc(e.g) + ')</span></span><span class="num b">' + e.s.pts + ' pts</span>' + (i < t.cfg.g.x ? '<span class="chip sun">Classifica</span>' : '') + '</div>').join('') + '</div><p class="tnote">Comparação entre grupos: ' + esc(crossText(t.cfg)) + '.</p></div>';
     }
   }
-  h += '<div class="sec card"><header>' + ic('info') + '<h3>Critérios</h3></header><p class="mut">' + esc(critText(t)) + '</p><p class="mut sm" style="margin-top:6px">' + (oneSet(t.cfg) ? 'Jogos em set único: a tabela não usa critérios de sets. Saldo = pontos feitos − sofridos. ' : 'SA = sets average (sets vencidos ÷ perdidos). ') + 'PA = pontos average (pontos feitos ÷ sofridos). ' + (t.cfg.woAvg ? 'Placares de W.O. e abandono entram nos averages.' : 'Pontos de W.O. e de desistência não entram no pontos average, como no regulamento da CBV.') + '</p></div>';
+  h += '<div class="sec card stack"><header>' + ic('info') + '<h3>Como funciona o desempate</h3></header><div>' + tieExplain(t) + '</div><p class="mut sm">' + (oneSet(t.cfg) ? 'Saldo = pontos feitos − sofridos. ' : 'SA = sets average (sets vencidos ÷ perdidos). ') + 'PA = pontos average (pontos feitos ÷ sofridos).</p>' + (canEdit() ? '<div class="row"><button class="btn soft sm" data-act="tab" data-k="ajustes">' + ic('edit') + 'Mudar critérios</button>' + (t.sample ? '' : '<button class="btn ghost sm" data-act="tieDemo">' + ic('play') + 'Ver simulação de desempate</button>') + '</div>' : '') + '</div>';
   return h;
 }
 
@@ -2809,7 +2981,7 @@ function tabDuplas(t, R) {
   const gOf = new Map(); t.groups.forEach(g => g.ids.forEach(id => gOf.set(id, g.id)));
   const showSeed = t.cfg.useRank;
   h += '<div class="card">' + (showSeed ? '<header><span class="chip pri">Ordem da lista = ranking</span></header>' : '') + '<div class="list">' + t.teams.map((x, i) =>
-    '<div class="li">' + (showSeed ? '<span class="seed">' + (i + 1) + '</span>' : '') + av(t, x.id, tm) + '<span class="nm">' + tn(t, x.id, tm) + (x.nm && (x.p1 || x.p2) ? '<br><span class="mut sm">' + esc([x.p1, x.p2].filter(Boolean).join(' / ')) + '</span>' : '') + (x.city ? '<br><span class="mut sm">' + esc(x.city) + '</span>' : '') + '</span>' + (gOf.has(x.id) ? '<span class="chip sun">Grupo ' + esc(gOf.get(x.id)) + '</span>' : '') +
+    '<div class="li">' + (showSeed ? '<span class="seed">' + (i + 1) + '</span>' : '') + av(t, x.id, tm) + '<span class="nm">' + tn(t, x.id, tm) + (x.nm && (x.p1 || x.p2) ? '<br><span class="mut sm">' + esc([x.p1, x.p2].filter(Boolean).join(' / ')) + '</span>' : '') + (x.city ? '<br><span class="mut sm">' + esc(x.city) + '</span>' : '') + '</span>' + (x.cab && (t.cfg.fmt === 'groups' ? t.cfg.g.method : (t.cfg[t.cfg.fmt] || {}).method) === 'pots' ? '<span class="chip pri">Cabeça de chave</span>' : '') + (gOf.has(x.id) ? '<span class="chip sun">Grupo ' + esc(gOf.get(x.id)) + '</span>' : '') +
     (edit ? (setup && showSeed ? '<button class="btn ghost icon sm" data-act="mvTeam" data-id="' + esc(x.id) + '" data-d="-1" aria-label="Subir"' + (i === 0 ? ' disabled' : '') + '>' + ic('up') + '</button><button class="btn ghost icon sm" data-act="mvTeam" data-id="' + esc(x.id) + '" data-d="1" aria-label="Descer"' + (i === t.teams.length - 1 ? ' disabled' : '') + '>' + ic('down') + '</button>' : '') + '<button class="btn ghost icon sm" data-act="team" data-id="' + esc(x.id) + '" aria-label="Editar">' + ic('edit') + '</button>' : '') + '</div>').join('') + '</div>' +
     (edit && !setup ? '<p class="tnote">Depois do sorteio dá para corrigir nomes, mas não remover duplas. Para uma desistência, lance W.O. nos jogos dela.</p>' : '') + '</div>';
   return h;
@@ -2820,7 +2992,7 @@ function sel(path, opts, cur, type) { return '<select id="c_' + path.replace(/\.
 function tog(path, on, label) { return '<label class="sw"><input id="c_' + path.replace(/\./g, '_') + '" type="checkbox" data-ch="cfg" data-path="' + path + '" data-type="bool"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>'; }
 function drawConfig(t) {
   const N = t.teams.length; const c = t.cfg; const rk = c.useRank;
-  const methods = [['random', 'Sorteio aleatório'], ['pots', 'Cabeças de chave + sorteio' + (rk ? '' : ' (ative o ranking)'), !rk], ['serp', 'Por ranking, em serpentina (CBV/FIVB)' + (rk ? '' : ' (ative o ranking)'), !rk]];
+  const methods = [['random', 'Sorteio aleatório'], ['pots', 'Cabeças de chave escolhidas + sorteio'], ['serp', 'Por ranking, em serpentina (CBV/FIVB)' + (rk ? '' : ' (ative o ranking)'), !rk]];
   let h = '<div class="card stack"><header>' + ic('shuffle') + '<h3>Como vai ser o sorteio</h3></header>';
   if (c.fmt === 'groups') {
     const maxG = Math.max(1, Math.floor(N / 2)); const G = Math.min(c.g.n, maxG); const sizes = groupPlan(N, G); const minS = Math.max(1, Math.min.apply(null, sizes.length ? sizes : [1]));
@@ -2838,11 +3010,28 @@ function drawConfig(t) {
   } else {
     h += tog('de.reset', c.de.reset, 'Final extra se a dupla da repescagem vencer a grande final');
   }
-  if (c.fmt !== 'rr') h += '<label class="fld"><span>Método</span>' + sel(c.fmt === 'groups' ? 'g.method' : c.fmt + '.method', methods, rk ? (c.fmt === 'groups' ? c.g.method : c[c.fmt].method) : 'random') + '</label>' + tog('useRank', rk, 'Usar a ordem da lista de duplas como ranking (cabeças de chave)');
+  if (c.fmt !== 'rr') {
+    const mk = c.fmt === 'groups' ? c.g.method : c[c.fmt].method; const mv = mk === 'pots' ? 'pots' : rk ? mk : 'random';
+    h += '<label class="fld"><span>Método</span>' + sel(c.fmt === 'groups' ? 'g.method' : c.fmt + '.method', methods, mv) + '</label><p class="mut sm">' + esc(METHOD_HELP[mv] || '') + '</p>';
+    if (mv === 'pots') h += seedPicker(t);
+    h += tog('useRank', rk, 'Usar a ordem da lista de duplas como ranking (serpentina e critério "ranking de entrada" no desempate)');
+  }
   h += '</div><div style="height:14px"></div>' + planText(t);
   const pl = planInfo(t);
   h += '<div class="drum" id="drum" style="margin-top:14px">' + BALL + '<div class="tk" id="tk">Tudo pronto para o sorteio</div><p>Sorteio com gerador aleatório seguro do navegador. Antes de confirmar, você pode refazer ou trocar duplas de lugar.</p><button class="btn sun big" data-act="draw"' + (pl.ok ? '' : ' disabled') + '>' + ic('shuffle') + 'Sortear agora</button></div>';
   return h;
+}
+const METHOD_HELP = {
+  random: 'Todas as duplas são distribuídas ao acaso.',
+  pots: 'Você escolhe as cabeças de chave: cada uma fica em um grupo diferente (ou em lados opostos da chave). As demais duplas são sorteadas.',
+  serp: 'Pela ordem da lista, em zigue-zague: 1ª no grupo A, 2ª no B… e na volta a próxima linha começa pelo último grupo, equilibrando a força dos grupos.'
+};
+function seedMax(t) { const N = t.teams.length; if (t.cfg.fmt === 'groups') return Math.max(1, Math.min(t.cfg.g.n, Math.floor(N / 2))); return Math.max(1, nextPow2(Math.max(2, N)) / 2); }
+function seedPicker(t) {
+  const mx = seedMax(t); const n = t.teams.filter(x => x.cab).length; const tm = teamMap(t);
+  if (!t.teams.length) return '';
+  return '<div class="seedbox"><div class="row" style="justify-content:space-between"><b>' + ic('medal') + 'Cabeças de chave</b><span class="chip' + (n > mx ? ' warn' : n ? ' pri' : '') + '">' + n + ' de até ' + mx + '</span></div><p class="mut sm">' + (t.cfg.fmt === 'groups' ? 'Marque até ' + mx + ' (uma por grupo). A 1ª marcada na lista vai para o grupo A, a 2ª para o B, e assim por diante.' : 'Marque até ' + mx + '. A 1ª marcada na lista fica no topo da chave, a 2ª na parte de baixo; elas só se cruzam no fim.') + (n ? '' : ' Sem nenhuma marcada, o sorteio é todo aleatório.') + '</p><div class="seed-list">' +
+    t.teams.map(x => '<label class="seed-it' + (x.cab ? ' on' : '') + '"><input type="checkbox" data-ch="cab" value="' + esc(x.id) + '"' + (x.cab ? ' checked' : '') + '><span>' + tn(t, x.id, tm) + '</span></label>').join('') + '</div></div>';
 }
 function draftFromT(t) {
   if (t.cfg.fmt === 'groups') return { kind: 'groups', groups: t.groups.map(g => g.ids.slice()) };
@@ -2945,24 +3134,45 @@ function rulesHTML(t, openFirst) {
     return '<details class="rule"' + (openFirst && i === 0 ? ' open' : '') + '><summary>' + esc(sec.title || 'Regras gerais') + '</summary><div class="rule-b">' + (body || '<p class="rp mut">Sem itens.</p>') + '</div></details>';
   }).join('');
 }
+const FORMAT_HELP = {
+  groups: 'As duplas jogam todas contra todas dentro do seu grupo. As melhores avançam para o mata-mata, em que quem perde está fora, até a final.',
+  rr: 'Todas as duplas se enfrentam. Campeã é quem somar mais pontos na tabela ao final.',
+  se: 'Mata-mata direto: quem perde é eliminada e quem vence avança até a final.',
+  de: 'Cada dupla só é eliminada depois de perder duas vezes: quem perde na chave principal vai para a repescagem e ainda pode chegar à final.'
+};
+function fmtHelp(f) {
+  f = normFmt(f);
+  const adv = f.adv ? (f.cap ? ' Precisa de 2 pontos de vantagem, até o teto de ' + (f.pts + f.cap) + '.' : ' Precisa de 2 pontos de vantagem, sem limite (' + (f.pts + 1) + '×' + (f.pts - 1) + ', ' + (f.pts + 2) + '×' + f.pts + '…).') : ' Quem chegar primeiro a ' + f.pts + ' vence, sem exigir vantagem.';
+  return f.sets === 1 ? 'Um set só: vence quem fizer ' + f.pts + ' pontos.' + adv : 'Vence quem ganhar 2 sets: os dois primeiros até ' + f.pts + ' e, se precisar, o 3º até ' + f.tb + '.' + adv;
+}
 function formatKV(t) {
   const c = t.cfg; const sc = c.scoring; const one = oneSet(c); const kv = [];
-  kv.push(['Formato', FORMAT_LABEL[c.fmt]]);
-  if (c.multi) { const n = dayPlan(t).filter(x => x.d).length; const sp = n ? dateSpan(t) : ''; kv.push(['Dias', n ? 'Vários dias: ' + n + (n === 1 ? ' dia de jogos' : ' dias de jogos') + ', ' + (sp.indexOf(' a ') > 0 ? 'de ' + sp : 'em ' + sp) : 'Vários dias (datas a definir)']); }
-  else if (t.date) kv.push(['Dia', 'Um dia só: ' + dateDay(t.date) + '/' + t.date.slice(0, 4)]);
-  if (c.fmt === 'groups') kv.push(['Grupos', (c.g.n === 1 ? 'Grupo único' : c.g.n + ' grupos') + '; ' + (c.g.geral ? 'avançam as ' + c.g.k + ' melhores na classificação geral' : 'classificam ' + c.g.q + ' por grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '')) + '; mata-mata ' + (c.g.third ? 'com' : 'sem') + ' disputa de 3º lugar']);
-  if (c.fmt === 'rr') kv.push(['Turnos', c.rr.legs === 2 ? 'Turno e returno' : 'Turno único']);
-  if (c.fmt === 'se') kv.push(['Chave', 'Eliminatória simples ' + (c.se.third ? 'com' : 'sem') + ' disputa de 3º lugar']);
-  if (c.fmt === 'de') kv.push(['Chave', 'Dupla eliminação; ' + (c.de.reset ? 'final extra se a dupla da repescagem vencer a grande final' : 'grande final em jogo único')]);
-  kv.push(['Sorteio', (t.draw ? METHOD_LABEL[t.draw.method] || 'Sorteio' : (c.useRank ? 'Pelo ranking (ordem da lista)' : 'Aleatório'))]);
-  if (c.fmt !== 'rr') kv.push(['Ordem dos jogos', c.order === 'chave' ? (c.fmt === 'groups' ? 'Seguindo as chaves (grupo a grupo; no mata-mata, pelo caminho da chave)' : 'Seguindo a chave') : 'Por fase (rodada a rodada)']);
-  phaseFormats(t).forEach(x => kv.push([x[0], fmtLabel(x[1])]));
-  if (c.fmt === 'groups' || c.fmt === 'rr') { const st = scoreText(c); kv.push(['Pontuação', st.charAt(0).toUpperCase() + st.slice(1)]); kv.push(['Desempate', effCrit(c).filter(x => !(x.k === 'seed' && !c.useRank)).map((x, i) => (i + 1) + '. ' + critLabel(x)).join('  ') + (one ? ' (em set único, critérios de sets não se aplicam)' : '')]); }
+  kv.push(['Formato', FORMAT_LABEL[c.fmt], FORMAT_HELP[c.fmt]]);
+  if (c.multi) { const n = dayPlan(t).filter(x => x.d).length; const sp = n ? dateSpan(t) : ''; kv.push(['Dias', n ? 'Vários dias: ' + n + (n === 1 ? ' dia de jogos' : ' dias de jogos') + ', ' + (sp.indexOf(' a ') > 0 ? 'de ' + sp : 'em ' + sp) : 'Vários dias (datas a definir)', 'Os jogos acontecem em datas diferentes; um dia pode ter uma rodada inteira ou só alguns jogos. A tabela soma todos os resultados.']); }
+  else if (t.date) kv.push(['Dia', 'Um dia só: ' + dateDay(t.date) + '/' + t.date.slice(0, 4), 'Todos os jogos acontecem na mesma data.']);
+  if (c.fmt === 'groups') {
+    const drawn = t.groups && t.groups.length;
+    const how = drawn ? (t.groups.length === 1 ? 'Grupo único' : t.groups.length + ' grupos') : 'Formados no sorteio, conforme o número de duplas inscritas';
+    const adv = c.g.geral ? 'avançam as ' + c.g.k + ' melhores na classificação geral' : 'classificam ' + c.g.q + ' por grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '');
+    kv.push(['Grupos', how + '; ' + adv + '; mata-mata ' + (c.g.third ? 'com' : 'sem') + ' disputa de 3º lugar', c.g.geral ? 'A classificação geral junta as duplas de todos os grupos e compara pelos pontos por jogo e pelos critérios de desempate entre grupos.' : 'O número de grupos depende de quantas duplas se inscreverem; os grupos ficam com tamanhos o mais parecidos possível.' + (c.g.x ? ' Os melhores ' + (c.g.q + 1) + 'º colocados são comparados entre os grupos.' : '')]);
+  }
+  if (c.fmt === 'rr') kv.push(['Turnos', c.rr.legs === 2 ? 'Turno e returno' : 'Turno único', c.rr.legs === 2 ? 'Cada dupla enfrenta as outras duas vezes.' : 'Cada dupla enfrenta as outras uma vez.']);
+  if (c.fmt === 'se') kv.push(['Chave', 'Eliminatória simples ' + (c.se.third ? 'com' : 'sem') + ' disputa de 3º lugar', 'Se o número de duplas não fechar a chave, as mais bem posicionadas avançam direto para a 2ª rodada.']);
+  if (c.fmt === 'de') kv.push(['Chave', 'Dupla eliminação; ' + (c.de.reset ? 'final extra se a dupla da repescagem vencer a grande final' : 'grande final em jogo único'), 'A campeã da repescagem enfrenta a campeã da chave principal na grande final.']);
+  const mth = t.draw ? t.draw.method : (c.fmt === 'groups' ? c.g.method : c.fmt === 'rr' ? 'random' : c[c.fmt].method);
+  kv.push(['Sorteio', (t.draw ? METHOD_LABEL[t.draw.method] || 'Sorteio' : METHOD_LABEL[mth === 'pots' || c.useRank ? mth : 'random'] || 'Aleatório'), METHOD_HELP[mth] || (c.fmt === 'rr' ? 'A ordem dos confrontos é sorteada.' : '')]);
+  if (c.fmt !== 'rr') kv.push(['Ordem dos jogos', c.order === 'chave' ? (c.fmt === 'groups' ? 'Seguindo as chaves (grupo a grupo; no mata-mata, pelo caminho da chave)' : 'Seguindo a chave') : 'Por fase (rodada a rodada)', c.order === 'chave' ? 'Cada grupo faz seus jogos em sequência, sempre na mesma quadra.' : 'Todos os grupos jogam a 1ª rodada, depois a 2ª, e assim por diante; o mata-mata começa quando os grupos terminam.']);
+  phaseFormats(t).forEach(x => kv.push([x[0], fmtLabel(x[1]), fmtHelp(x[1])]));
+  if (c.fmt === 'groups' || c.fmt === 'rr') {
+    const st = scoreText(c); kv.push(['Pontuação', st.charAt(0).toUpperCase() + st.slice(1), 'Cada resultado soma esses pontos na tabela; quem tem mais pontos fica na frente.']);
+    kv.push([c.fmt === 'groups' ? 'Desempate no grupo' : 'Desempate', effCrit(c).filter(x => !(x.k === 'seed' && !c.useRank)).map((x, i) => (i + 1) + '. ' + critLabel(x)).join('  ') + (one ? ' (em set único, critérios de sets não se aplicam)' : ''), 'Com duplas empatadas em pontos, vale o 1º critério; se continuar empatado, o 2º, e assim por diante.']);
+    if (c.fmt === 'groups') kv.push(['Desempate entre grupos', crossList(c).filter(x => !(x.k === 'seed' && !c.useRank)).map((x, i) => (i + 1) + '. ' + xdef(x.k).label).join('  '), 'Usado para comparar duplas de grupos diferentes' + (c.g.geral ? ' na classificação geral' : c.g.x ? ' (melhores ' + (c.g.q + 1) + 'º colocados)' : ' ao montar a chave') + '. Sem confronto direto, porque elas não se enfrentaram.']);
+  }
   const mf = normFmt(c.fmt === 'se' || c.fmt === 'de' ? c.ko : c.match);
-  kv.push(['W.O.', (mf.sets === 1 ? 'Vitória por ' + mf.pts + '×0' : 'Vitória por 2×0 com parciais de ' + mf.pts + '×0') + '; a dupla ausente recebe ' + sc.wo + ' ponto(s)']);
-  kv.push(['Abandono', 'A dupla que abandona perde, mantém seus pontos e sets, e conta como ' + (c.retLoss ? 'derrota' : 'W.O.')]);
+  kv.push(['W.O.', (mf.sets === 1 ? 'Vitória por ' + mf.pts + '×0' : 'Vitória por 2×0 com parciais de ' + mf.pts + '×0') + '; a dupla ausente recebe ' + sc.wo + ' ponto(s)', 'Quem não comparece no horário perde; a adversária fica com o placar máximo.']);
+  kv.push(['Abandono', 'A dupla que abandona perde, mantém seus pontos e sets, e conta como ' + (c.retLoss ? 'derrota' : 'W.O.'), 'Se uma dupla para no meio do jogo (por contusão, por exemplo), a adversária recebe os pontos que faltavam para vencer.']);
   const pfs = phaseFormats(t).map(x => normFmt(x[1])); const tgs = new Set(); pfs.forEach(f => { tgs.add(f.pts); if (f.sets === 3) tgs.add(f.tb); }); const tga = Array.from(tgs).sort((a, b) => b - a);
-  kv.push(['Placar ao vivo', (tga.length === 1 ? 'Troca de lado a cada ' + switchEvery(tga[0]) + ' pontos somados' : 'Troca de lado ' + tga.map(x => 'a cada ' + switchEvery(x) + ' pontos (sets de ' + x + ')').join(' e ')) + (c.live.tto && pfs.some(f => f.sets === 3) ? '; tempo técnico aos 21 pontos somados nos sets 1 e 2 (melhor de 3)' : '')]);
+  kv.push(['Placar ao vivo', (tga.length === 1 ? 'Troca de lado a cada ' + switchEvery(tga[0]) + ' pontos somados' : 'Troca de lado ' + tga.map(x => 'a cada ' + switchEvery(x) + ' pontos (sets de ' + x + ')').join(' e ')) + (c.live.tto && pfs.some(f => f.sets === 3) ? '; tempo técnico aos 21 pontos somados nos sets 1 e 2 (melhor de 3)' : ''), 'O placar ponto a ponto avisa sozinho a hora de trocar de lado.']);
   return kv;
 }
 function tabRegras(t) {
@@ -2971,7 +3181,7 @@ function tabRegras(t) {
   const mine = rulesHTML(t, true);
   if (mine) h += '<div class="stack" style="gap:10px">' + mine + '</div>';
   else if (own) h += '<div class="card stack"><header>' + ic('book') + '<h3>Regras do seu campeonato</h3></header><p class="mut">Escreva ou cole as regras que valem no seu campeonato: sistema de disputa, quadra, saque, toques, tempos, conduta e arbitragem. Elas aparecem aqui para todos que acompanham.</p><div class="row"><button class="btn sun" data-act="rulesEdit">' + ic('edit') + 'Escrever ou colar regras</button><button class="btn ghost" data-act="rulesEdit" data-tpl="1">' + ic('list') + 'Começar com um modelo</button></div></div>';
-  h += '<div class="sec card"><header>' + ic('table') + '<h3>Formato e pontuação</h3><span class="sp"></span><span class="chip">Automático</span></header><dl class="kv">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>').join('') + '</dl>' + (t.notes ? '<div class="note" style="margin-top:14px;white-space:pre-wrap">' + ic('info') + '<div>' + esc(t.notes) + '</div></div>' : '') + '<p class="tnote">Gerado a partir dos ajustes do campeonato.' + (own ? ' Para mudar, use a aba Ajustes.' : '') + '</p></div>';
+  h += '<div class="sec card"><header>' + ic('table') + '<h3>Formato e pontuação</h3><span class="sp"></span><span class="chip">Automático</span></header><dl class="kv kv-x">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + (x[2] ? '<span class="kx">' + esc(x[2]) + '</span>' : '') + '</dd>').join('') + '</dl>' + (t.notes ? '<div class="note" style="margin-top:14px;white-space:pre-wrap">' + ic('info') + '<div>' + esc(t.notes) + '</div></div>' : '') + '<p class="tnote">Gerado a partir dos ajustes do campeonato.' + (own ? ' Para mudar, use a aba Ajustes.' : '') + '</p></div>';
   if (t.rules.official) {
     h += '<div class="sec">' + secH('Regras oficiais do vôlei de praia', 'ball', own ? '<button type="button" class="link" data-act="rulesOfficial">Ocultar</button>' : '') + '<p class="mut" style="margin-bottom:12px">Resumo das Regras Oficiais de Vôlei de Praia 2025–2028 da FIVB, adotadas pela CBV, já ajustado ao formato deste campeonato. ' + (has ? 'Onde as regras do campeonato forem diferentes, valem as do campeonato.' : 'Valem para o que o campeonato não definir de outro jeito.') + '</p><div class="stack" style="gap:10px">' +
       officialRules(t).map(r => '<details class="rule"><summary>' + esc(r[0]) + '</summary><div class="rule-b"><ul>' + r[1].map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></details>').join('') + '</div><p class="sm mut" style="margin-top:14px">Fontes: <a href="https://www.fivb.com/beach-volleyball/the-game/official-rules-of-the-games/" target="_blank" rel="noopener noreferrer">FIVB · regras oficiais</a> · <a href="https://assets.soudovolei.com.br/Regulamento_CBVP_2026_000d0175d9.pdf" target="_blank" rel="noopener noreferrer">CBV · regulamento do Circuito Brasileiro 2026</a></p></div>';
@@ -3007,6 +3217,13 @@ function daysCard(t) {
   h += '<details class="rule"><summary>Preencher as datas das rodadas automaticamente</summary><div class="rule-b stack"><div class="grid2"><label class="fld"><span>Dias de jogos</span><select id="c_every" data-ch="cfg" data-path="every" data-type="int">' + EVERY.map(v => '<option value="' + v + '"' + (c.every === v ? ' selected' : '') + '>' + EVERY_LABEL[v] + '</option>').join('') + '</select></label><label class="fld"><span>Rodadas por dia</span><select id="c_per" data-ch="cfg" data-path="per" data-type="int">' + [1, 2, 3, 4, 5, 6].map(v => '<option value="' + v + '"' + (c.per === v ? ' selected' : '') + '>' + v + (v === 1 ? ' rodada' : ' rodadas') + '</option>').join('') + '</select></label></div><button type="button" class="btn soft" data-act="calFill">' + ic('cal') + 'Preencher a partir de ' + esc(t.date ? dateShort(t.date) : 'hoje') + '</button></div></details>';
   return h + '</div>';
 }
+function grantsCard(t) {
+  if (!S.me || (t.eds || []).indexOf(S.me.uid) < 0) return '';
+  const L = STAFF.list; if (!L) { loadStaff(); return ''; }
+  if (!L.length) return '<div class="card stack"><header>' + ic('users') + '<h3>Ajudantes neste campeonato</h3></header><p class="mut sm">Crie ajudantes no início, em Ajudantes → Gerenciar ajudantes.</p></div>';
+  const on = new Set((STAFF.grants || []).filter(g => g.tid === t.id).map(g => g.uid));
+  return '<div class="card stack"><header>' + ic('users') + '<h3>Ajudantes neste campeonato</h3></header><p class="mut sm">Marque quem pode editar este campeonato.</p>' + L.map(a => '<label class="sw"><input type="checkbox" data-ch="grT" value="' + esc(a.uid) + '"' + (on.has(a.uid) ? ' checked' : '') + '><span>' + esc(a.name || a.user) + '</span></label>').join('') + '</div>';
+}
 function edsCard(t) {
   const L = STAFF.list; if (!L) { loadStaff(); return ''; }
   const own = L.filter(a => a.all === false); const all = L.filter(a => a.all !== false);
@@ -3033,20 +3250,32 @@ function tabAjustes(t) {
     const sc = c.scoring; const scKeys = Object.keys(SCORING_PRESETS); const one = oneSet(c);
     h += '<div class="card stack"><header>' + ic('table') + '<h3>Pontuação e desempate</h3></header>' + (one ? '<p class="mut sm">Jogos em set único: vitória vale sempre a mesma pontuação e critérios de sets não entram no desempate.</p>' : '') + '<label class="fld"><span>Pontuação na tabela</span><select id="c_scorep" data-ch="scorePreset">' + scKeys.map(k => '<option value="' + k + '"' + (sc.preset === k ? ' selected' : '') + '>' + esc(scoreLabel(k, one)) + '</option>').join('') + '<option value="custom"' + (sc.preset === 'custom' ? ' selected' : '') + '>Personalizada…</option></select></label>';
     if (sc.preset === 'custom') h += '<div class="grid2" style="padding:12px;border-radius:14px;background:var(--sf2)">' + (one ? [['w20', 'Vitória', 'w21'], ['l02', 'Derrota', 'l12'], ['wo', 'Derrota por W.O.']] : [['w20', 'Vitória por 2×0', ''], ['w21', 'Vitória por 2×1', ''], ['l12', 'Derrota por 1×2', ''], ['l02', 'Derrota por 0×2', ''], ['wo', 'Derrota por W.O.', '']]).map(x => '<label class="fld"><span>' + x[1] + '</span><input id="c_sc_' + x[0] + '" type="number" inputmode="numeric" min="-9" max="99" value="' + sc[x[0]] + '" data-ch="scoreField" data-f="' + x[0] + '"' + (x[2] ? ' data-f2="' + x[2] + '"' : '') + '></label>').join('') + '</div>';
-    h += '<label class="fld"><span>Critérios de desempate</span><select id="c_tbp" data-ch="tbPreset">' + Object.keys(TB_PRESETS).map(k => '<option value="' + k + '"' + (c.tb.preset === k ? ' selected' : '') + '>' + esc(TB_PRESETS[k].label) + '</option>').join('') + '<option value="custom"' + (c.tb.preset === 'custom' ? ' selected' : '') + '>Personalizado…</option></select></label>';
-    if (c.tb.preset !== 'custom') h += '<p class="mut sm">' + esc(one ? tbText(c) : TB_PRESETS[c.tb.preset].desc) + '</p>';
+    h += '<label class="fld"><span>' + (c.fmt === 'groups' ? 'Desempate dentro do grupo' : 'Critérios de desempate') + '</span><select id="c_tbp" data-ch="tbPreset">' + Object.keys(TB_PRESETS).map(k => '<option value="' + k + '"' + (c.tb.preset === k ? ' selected' : '') + '>' + esc(TB_PRESETS[k].label + (k === 'cbv' ? ' (padrão da confederação)' : '')) + '</option>').join('') + '<option value="custom"' + (c.tb.preset === 'custom' ? ' selected' : '') + '>Personalizado (escolher os critérios)…</option></select></label>';
+    if (c.tb.preset !== 'custom') h += '<ol class="tie-ol mut sm">' + effCrit(c).filter(x => !(x.k === 'seed' && !c.useRank)).map(x => '<li><b>' + esc(critLabel(x)) + '</b> — ' + esc(CRIT[x.k].desc) + '</li>').join('') + '</ol><p class="mut sm">Para escolher outros critérios ou mudar a ordem, use "Personalizado".</p>';
     else {
       h += '<div class="list">' + c.tb.list.map((x, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm">' + esc(CRIT[x.k].label) + (x.n ? ' <span class="mut sm">(' + (x.n === 2 ? 'empate de 2' : 'empate de 3+') + ')</span>' : '') + '<br><span class="mut sm">' + esc(one && SET_CRIT.has(x.k) ? 'Não se aplica em set único' : CRIT[x.k].desc) + '</span></span><button class="btn ghost icon sm" data-act="tbMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>' + ic('up') + '</button><button class="btn ghost icon sm" data-act="tbMove" data-i="' + i + '" data-d="1" aria-label="Descer"' + (i < c.tb.list.length - 1 ? '' : ' disabled') + '>' + ic('down') + '</button><button class="btn ghost icon sm" data-act="tbDel" data-i="' + i + '" aria-label="Remover">' + ic('x') + '</button></div>').join('') + '</div>';
       const unused = Object.keys(CRIT).filter(k => !c.tb.list.some(x => x.k === k));
       if (unused.length) h += '<label class="fld"><span>Adicionar critério</span><select id="c_tba" data-ch="tbAdd"><option value="">Escolha…</option>' + unused.map(k => '<option value="' + k + '">' + esc(CRIT[k].label) + '</option>').join('') + '</select></label>';
     }
-    h += tog('woAvg', c.woAvg, 'Placares de W.O. e abandono entram nos averages') + tog('retLoss', c.retLoss, 'Abandono por contusão conta como derrota (recebe o ponto de derrota)') + '</div>';
+    if (c.fmt === 'groups') {
+      const xl = c.tbg.preset === 'custom' ? c.tbg.list : crossList(c);
+      h += '<label class="fld"><span>Desempate entre grupos (classificação geral, melhores colocados e montagem da chave)</span><select id="c_tbg" data-ch="tbgPreset"><option value="auto"' + (c.tbg.preset !== 'custom' ? ' selected' : '') + '>Padrão CBV: pontos por jogo e os critérios do grupo, sem confronto direto</option><option value="custom"' + (c.tbg.preset === 'custom' ? ' selected' : '') + '>Personalizado (escolher os critérios)…</option></select></label>';
+      if (c.tbg.preset !== 'custom') h += '<ol class="tie-ol mut sm">' + xl.filter(x => !(x.k === 'seed' && !c.useRank)).map(x => '<li><b>' + esc(xdef(x.k).label) + '</b> — ' + esc(xdef(x.k).desc) + '</li>').join('') + '</ol>';
+      else {
+        h += '<div class="list">' + xl.map((x, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm">' + esc(xdef(x.k).label) + '<br><span class="mut sm">' + esc(one && SET_CRIT.has(x.k) ? 'Não se aplica em set único' : x.k === 'seed' && !c.useRank ? 'Só vale com o ranking ativado no Sorteio' : xdef(x.k).desc) + '</span></span><button class="btn ghost icon sm" data-act="tbgMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>' + ic('up') + '</button><button class="btn ghost icon sm" data-act="tbgMove" data-i="' + i + '" data-d="1" aria-label="Descer"' + (i < xl.length - 1 ? '' : ' disabled') + '>' + ic('down') + '</button><button class="btn ghost icon sm" data-act="tbgDel" data-i="' + i + '" aria-label="Remover">' + ic('x') + '</button></div>').join('') + '</div>';
+        const un = XKEYS.filter(k => !xl.some(x => x.k === k));
+        if (un.length) h += '<label class="fld"><span>Adicionar critério</span><select id="c_tbga" data-ch="tbgAdd"><option value="">Escolha…</option>' + un.map(k => '<option value="' + k + '">' + esc(xdef(k).label) + '</option>').join('') + '</select></label>';
+      }
+    }
+    h += tog('woAvg', c.woAvg, 'Placares de W.O. e abandono entram nos averages') + tog('retLoss', c.retLoss, 'Abandono por contusão conta como derrota (recebe o ponto de derrota)');
+    if (!t.sample) h += '<div class="row"><button class="btn ghost sm" data-act="tieDemo">' + ic('play') + 'Ver simulação de desempate</button></div>';
+    h += '</div>';
   }
   const bo3 = phaseFormats(t).some(x => normFmt(x[1]).sets === 3);
   h += '<div class="card stack"><header>' + ic('timer') + '<h3>Placar ao vivo</h3></header>' + (bo3 ? tog('live.tto', c.live.tto, 'Avisar o tempo técnico aos 21 pontos somados (sets 1 e 2 das partidas em melhor de 3)') : '') + '<p class="mut sm">A troca de lado é avisada automaticamente: a cada 7 pontos somados em sets de 21' + (bo3 ? ' e a cada 5 nos sets de 15' : '') + '.</p></div>';
   h += '<div class="card stack"><header>' + ic('shield') + '<h3>Backup e segurança</h3></header><p class="mut">' + (S.mode === 'owner' ? 'Cada alteração é salva na nuvem. Além disso, o app guarda cópias automáticas (a cada 3 minutos e antes de sorteios, mata-mata e exclusões) e uma cópia neste aparelho.' : 'Os dados ficam neste navegador, com cópias automáticas. Baixe um backup para guardar em outro lugar.') + (t.bkAt ? ' Última cópia: ' + esc(fmtWhen(t.bkAt)) + '.' : '') + '</p><div class="row"><button class="btn soft" data-act="backups" data-tid="' + esc(t.id) + '">' + ic('refresh') + 'Ver e restaurar cópias</button><button class="btn ghost" data-act="exportOne">' + ic('download') + 'Baixar este campeonato</button><button class="btn ghost" data-act="share" data-k="files">' + ic('table') + 'Planilhas</button></div></div>';
   if (SITE && S.mode === 'owner' && isOwnerUser()) h += edsCard(t) + '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">Conectado como <b>' + esc(S.auth ? S.auth.user : '') + '</b>. Quem abre o link vê a página do público; para editar é preciso entrar.</p><div class="row"><button class="btn soft" data-act="pwMail">' + ic('lock') + 'Trocar senha</button><button class="btn soft" data-act="access">' + ic('users') + 'Organizadores</button><button class="btn ghost" data-act="logout">Sair da área do organizador</button></div></div>';
-  else if (SITE && S.mode === 'owner') h += '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">Conectado como <b>' + esc(S.me ? S.me.name : '') + '</b>' + (S.me && S.me.user ? ' (usuário ' + esc(S.me.user) + ')' : '') + '.</p><div class="row">' + (S.me && S.me.user ? '<button class="btn soft" data-act="myPw">' + ic('lock') + 'Trocar senha</button>' : '<button class="btn soft" data-act="pwMail">' + ic('lock') + 'Trocar senha</button>') + '<button class="btn ghost" data-act="logout">Sair da área do organizador</button></div></div>';
+  else if (SITE && S.mode === 'owner') h += (canManage() ? grantsCard(t) : '') + '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">Conectado como <b>' + esc(S.me ? S.me.name : '') + '</b>' + (S.me && S.me.user ? ' (usuário ' + esc(S.me.user) + ')' : '') + '.</p><div class="row">' + (S.me && S.me.user ? '<button class="btn soft" data-act="myPw">' + ic('lock') + 'Trocar senha</button>' : '<button class="btn soft" data-act="pwMail">' + ic('lock') + 'Trocar senha</button>') + '<button class="btn ghost" data-act="logout">Sair da área do organizador</button></div></div>';
   if (!SITE && S.mode === 'owner') h += '<div class="card stack"><header>' + ic('lock') + '<h3>Acesso do organizador</h3></header><p class="mut">' + (S.auth ? 'Usuário: <b>' + esc(S.auth.user) + '</b>. Quem abre o link vê a página do público; para editar é preciso entrar com usuário e senha.' : 'Ainda sem senha: crie um usuário e uma senha para que só você, entrando, consiga editar.') + '</p><div class="row">' + (S.auth ? '<button class="btn soft" data-act="loginReset">' + ic('lock') + 'Alterar senha</button><button class="btn ghost" data-act="logout">Sair da área do organizador</button>' : '<button class="btn sun" data-act="login">' + ic('lock') + 'Criar login e senha</button>') + '</div></div>';
   h += '<div class="card stack"><header>' + ic('alert') + '<h3>Zona de cuidado</h3></header><div class="row">' + (setup ? '' : '<button class="btn danger" data-act="resetDraw">' + ic('refresh') + 'Refazer sorteio</button>') + '<button class="btn danger" data-act="delT">' + ic('trash') + 'Excluir campeonato</button></div><p class="mut sm">Antes de refazer ou excluir, uma cópia de segurança é guardada e pode ser restaurada.</p></div>';
   return h + '</div>';
@@ -3321,15 +3550,30 @@ MODALS.share = p => {
       '<div class="stack">' + [['res', 'Resultados de todos os jogos', 'csv'], ['class', 'Classificação e colocação final', 'csv'], ['json', 'Backup completo do campeonato', 'json']].map(x => '<div class="li"><span class="nm">' + x[1] + '<br><span class="mut sm">.' + x[2] + '</span></span>' + (canSaveFiles() ? '<button class="btn soft" data-act="dl" data-k="' + x[0] + '">' + ic('download') + 'Baixar</button>' : '') + '<button class="btn ghost" data-act="cp" data-k="' + x[0] + '">' + ic('copy') + 'Copiar</button></div>').join('') + '</div>';
     return sheet('Exportar', b, '<button class="btn ghost" data-act="close">Fechar</button>');
   }
-  const R = resolver(t); const kinds = [['geral', 'Resumo'], ['res', 'Resultados'], ['prox', 'Próximos jogos']];
+  const R = resolver(t); const fin = isFinished(t, R); const kinds = [['geral', 'Resumo'], ['res', 'Resultados'], ['prox', 'Próximos jogos']];
   if (t.cfg.fmt === 'groups' || t.cfg.fmt === 'rr') kinds.splice(1, 0, ['class', 'Classificação']);
   if (t.matches.some(m => m.ph === 'K')) kinds.push(['chave', 'Chave']);
-  if (isFinished(t, R)) kinds.unshift(['final', 'Resultado final']);
+  if (t.matches.length) kinds.push(['full', 'Resumo completo']);
+  if (fin) { kinds.unshift(['final', 'Resultado final']); const i = kinds.findIndex(x => x[0] === 'full'); if (i > 0) kinds.unshift(kinds.splice(i, 1)[0]); }
   const k = kinds.some(x => x[0] === p.k) ? p.k : kinds[0][0];
+  const img = p.mode === 'img';
+  const modeSeg = '<div class="seg" role="radiogroup" aria-label="Enviar como"><button type="button" class="' + (img ? '' : 'on') + '" data-act="shareMode" data-k="txt">' + ic('msg') + 'Texto</button><button type="button" class="' + (img ? 'on' : '') + '" data-act="shareMode" data-k="img">' + ic('image') + 'Imagem</button></div>';
+  const kindSeg = '<div class="seg" data-keep="wak">' + kinds.map(x => '<button type="button" class="' + (x[0] === k ? 'on' : '') + '" data-act="shareKind" data-k="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
+  const hint = k === 'full' ? '<p class="mut sm">Tudo do campeonato: ' + (fin ? 'colocação final e vencedores, ' : '') + 'jogos e placares, tabelas e mata-mata.</p>' : '';
+  if (img) {
+    const key = k; const im = (p.imgs || {})[key];
+    let b = modeSeg + kindSeg + hint;
+    if (!im || im.busy) b += '<p class="mut">Gerando imagem com a identidade da arena…</p>';
+    else if (im.err) b += note('warn', esc(im.err));
+    else b += '<p class="mut sm">' + (im.urls.length > 1 ? im.urls.length + ' imagens, na ordem.' : '1 imagem.') + (canShareFiles() ? ' Toque em Enviar e escolha o WhatsApp.' : canSaveFiles() ? ' Salve e envie pelo WhatsApp.' : ' Toque e segure cada imagem para salvar ou compartilhar.') + '</p><div class="imgs">' + im.urls.map((u, i) => '<img class="shareimg" src="' + u + '" alt="Imagem ' + (i + 1) + ' de ' + im.urls.length + '">').join('') + '</div>';
+    const ready = im && !im.busy && !im.err && im.urls && im.urls.length;
+    const f = (ready && canShareFiles() ? '<button class="btn sun" data-act="imgsShare">' + ic('share') + 'Enviar ' + (im.urls.length > 1 ? 'imagens' : 'imagem') + '</button>' : '') + (ready && canSaveFiles() ? '<button class="btn ' + (canShareFiles() ? 'ghost' : 'sun') + '" data-act="imgsSave">' + ic('download') + 'Salvar</button>' : '') + '<button class="btn ghost" data-act="close">Fechar</button>';
+    return sheet('Enviar no WhatsApp', b, f);
+  }
   const txt = waText(t, k) + (t.pub ? '\n\n👉 Acompanhe ao vivo: ' + PUBLIC_URL : '');
-  const b = '<div class="seg" data-keep="wak">' + kinds.map(x => '<button type="button" class="' + (x[0] === k ? 'on' : '') + '" data-act="shareKind" data-k="' + x[0] + '">' + x[1] + '</button>').join('') + '</div><textarea id="watext" rows="12" readonly>' + esc(txt) + '</textarea><p class="mut sm">Negrito e emojis já estão no formato do WhatsApp. Copie e cole no grupo.</p>';
+  const b = modeSeg + kindSeg + hint + '<textarea id="watext" rows="12" readonly>' + esc(txt) + '</textarea><p class="mut sm">Negrito e emojis já estão no formato do WhatsApp. Copie e cole no grupo.</p>';
   const f = '<button class="btn sun" data-act="copyWA">' + ic('copy') + 'Copiar texto</button>' + (txt.length < 3500 ? '<a class="btn ghost" href="https://wa.me/?text=' + encodeURIComponent(txt) + '" target="_blank" rel="noopener noreferrer">' + ic('msg') + 'Abrir no WhatsApp</a>' : '');
-  return sheet('Texto para WhatsApp', b, f);
+  return sheet('Enviar no WhatsApp', b, f);
 };
 async function copyText(txt, okMsg) {
   try { await navigator.clipboard.writeText(txt); toast(okMsg || 'Copiado!', 'ok'); return true; }
@@ -3430,21 +3674,141 @@ function wrap2(g, text, maxW) { const words = String(text).split(/\s+/); const l
 function clip(g, text, maxW) { let s = String(text); if (g.measureText(s).width <= maxW) return s; while (s.length > 1 && g.measureText(s + '…').width > maxW) s = s.slice(0, -1); return s + '…'; }
 function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 function pillTxt(g, text, x, y) { g.font = '800 28px ' + BDF; const w = g.measureText(text).width + 40; g.fillStyle = '#2BD4C7'; rrect(g, x, y - 34, w, 50, 25); g.fill(); g.fillStyle = '#1E0B3A'; g.fillText(text, x + 20, y - 1); }
-async function buildImage(p, noLogos) {
-  const t = S.ts[p.tid]; if (!t) throw new Error('sem campeonato');
-  await fontsReady();
-  const W = 1080, H = 1350; const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const R = resolver(t); const tm = teamMap(t);
+/* ---------- Imagens com a identidade da arena (fundo, cabeçalho e rodapé) ---------- */
+const IW = 1080, IH = 1350, IBOT = IH - 300;
+function imgBg(g) {
+  const W = IW, H = IH;
   const bg = g.createLinearGradient(0, 0, W * 0.3, H); bg.addColorStop(0, '#2A0B4F'); bg.addColorStop(0.55, '#4A1585'); bg.addColorStop(1, '#7B2FBE'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
   const sun = g.createRadialGradient(W, 0, 0, W, 0, 760); sun.addColorStop(0, 'rgba(43,212,199,.42)'); sun.addColorStop(1, 'rgba(43,212,199,0)'); g.fillStyle = sun; g.fillRect(0, 0, W, H);
   g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = 2; for (let k = -H; k < W; k += 44) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + H, H); g.stroke(); g.beginPath(); g.moveTo(k + H, 0); g.lineTo(k, H); g.stroke(); }
   g.strokeStyle = 'rgba(255,255,255,.10)'; g.lineWidth = 8; g.strokeRect(640, -80, 520, 330); g.beginPath(); g.moveTo(900, -80); g.lineTo(900, 250); g.stroke();
   g.fillStyle = '#F5EBD7'; g.beginPath(); g.moveTo(0, H - 220); g.quadraticCurveTo(W / 2, H - 300, W, H - 220); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
   g.textBaseline = 'alphabetic';
-  const sub = [t.cat, dateSpan(t), t.place].filter(Boolean).join(' · ');
-  g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '600 32px ' + BDF; g.fillText(clip(g, sub || 'Vôlei de praia', W - 128), 64, 96);
+}
+function imgHead(g, t, page, compact) {
+  const W = IW; const sub = [t.cat, dateSpan(t), t.place].filter(Boolean).join(' · ');
+  if (compact) {
+    g.font = '700 30px ' + BDF; g.fillStyle = 'rgba(255,255,255,.75)'; if (page) g.fillText(page, W - 64 - g.measureText(page).width, 84);
+    fitFont(g, t.name, W - 128 - (page ? 110 : 0), 56, 40, '700', HDF); g.fillStyle = '#fff'; g.fillText(clip(g, t.name, W - 128 - (page ? 110 : 0)), 64, 86);
+    g.fillStyle = 'rgba(255,255,255,.8)'; g.font = '600 26px ' + BDF; g.fillText(clip(g, sub || 'Vôlei de praia', W - 128), 64, 128);
+    return 150;
+  }
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '600 32px ' + BDF; g.fillText(clip(g, sub || 'Vôlei de praia', W - 128 - (page ? 120 : 0)), 64, 96);
+  if (page) { g.font = '700 30px ' + BDF; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(page, W - 64 - g.measureText(page).width, 96); }
   fitFont(g, t.name, W - 128, 84, 56, '700', HDF); g.fillStyle = '#fff'; const tl = wrap2(g, t.name, W - 128); tl.forEach((l, i) => g.fillText(l, 64, 180 + i * 82));
-  let y = 180 + tl.length * 82 + 30;
+  return 180 + tl.length * 82 + 30;
+}
+function imgFoot(g, logo) {
+  const W = IW, H = IH; const fy = H - 132; let tx = 64;
+  if (logo) {
+    g.save(); g.shadowColor = 'rgba(42,11,79,.28)'; g.shadowBlur = 22; g.shadowOffsetY = 6; g.beginPath(); g.arc(136, fy, 76, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); g.restore();
+    g.save(); g.beginPath(); g.arc(136, fy, 74, 0, Math.PI * 2); g.clip(); g.drawImage(logo, 62, fy - 74, 148, 148); g.restore();
+    tx = 240;
+  }
+  g.font = '700 50px ' + BRF; g.fillStyle = '#6A1FB0'; g.fillText('Na ', tx, fy + 4); const wNa = g.measureText('Na ').width; g.fillStyle = '#12A396'; g.fillText('Praia', tx + wNa, fy + 4);
+  g.font = '700 22px ' + BDF; g.fillStyle = '#7A6A50'; let ax = tx + 2; for (const ch of 'ARENA') { g.fillText(ch, ax, fy + 46); ax += g.measureText(ch).width + 12; }
+  g.font = '600 24px ' + BDF; g.fillStyle = '#7A6A50'; const tag = 'Vôlei de areia'; g.fillText(tag, W - 64 - g.measureText(tag).width, fy + 46);
+}
+/* Blocos para imagens em várias páginas: títulos, jogos, tabelas e colocação */
+function imgBlocks(t, kind, R, tm) {
+  const W = IW; const B = []; const name = id => id && id !== BYE ? teamName(t, id, tm) : 'A definir'; const one = oneSet(t.cfg);
+  const title = (text, right) => B.push({ h: 84, title: true, draw: (g, y) => { pillTxt(g, text, 64, y + 52); if (right) { g.font = '600 26px ' + BDF; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(right, W - 64 - g.measureText(right).width, y + 52); } } });
+  const note2 = (text, keep) => B.push({ h: 58, title: !!keep, draw: (g, y) => { g.font = '600 30px ' + BDF; g.fillStyle = 'rgba(255,255,255,.9)'; g.fillText(clip(g, text, W - 128), 64, y + 40); } });
+  const match = (m, next) => B.push({ h: 98, draw: (g, y) => {
+    const p = R.part(m); const o = !next && R.state(m) === 'done' ? R.outcome(m) : null;
+    g.fillStyle = 'rgba(255,255,255,.10)'; rrect(g, 48, y + 4, W - 96, 88, 20); g.fill();
+    const lab = [m.n ? 'J' + m.n : '', phaseLabel(t, m), next ? [t.cfg.multi ? dateShort(matchDate(t, m)) : '', m.time, m.court ? 'Quadra ' + m.court : ''].filter(Boolean).join(' · ') : ''].filter(Boolean).join(' · ');
+    g.font = '600 23px ' + BDF; g.fillStyle = 'rgba(255,255,255,.7)'; g.fillText(clip(g, lab, W - 160), 80, y + 34);
+    const mid = o ? (normFmt(o.f).sets === 1 && o.kind === 'normal' && o.fs.length === 1 ? o.fs[0][0] + ' × ' + o.fs[0][1] : o.sa + ' × ' + o.sb) : 'x';
+    g.font = '700 44px ' + HDF; const mw = g.measureText(mid).width; g.fillStyle = o ? '#FFE14D' : 'rgba(255,255,255,.7)'; g.fillText(mid, (W - mw) / 2, y + 78);
+    const side = (id, win, right) => { g.font = (win ? '800 ' : '600 ') + '32px ' + BDF; g.fillStyle = o && !win ? 'rgba(255,255,255,.62)' : '#fff'; const tx = clip(g, name(id), (W - mw) / 2 - 110); if (right) g.fillText(tx, W - 80 - g.measureText(tx).width, y + 76); else g.fillText(tx, 80, y + 76); };
+    side(p[0], o && o.w === 'a', false); side(p[1], o && o.w === 'b', true);
+    if (o && o.kind === 'wo') { g.font = '700 22px ' + BDF; g.fillStyle = '#FFE14D'; const w = 'W.O.'; g.fillText(w, W - 80 - g.measureText(w).width, y + 34); }
+  } });
+  const table = (label, st, marks) => {
+    const ids = st.order; for (let i = 0; i < ids.length; i += 10) {
+      const part = ids.slice(i, i + 10); const start = i;
+      B.push({ h: 56 + part.length * 60 + 10, draw: (g, y) => {
+        g.font = '700 26px ' + BDF; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(label + (start ? ' (cont.)' : ''), 64, y + 36);
+        ['Pts', 'V-D', one ? 'Saldo' : 'Sets'].forEach((h, k) => { const x = [780, 890, 1010][k]; g.fillText(h, x - g.measureText(h).width, y + 36); });
+        part.forEach((id, j) => {
+          const x = st.st[id]; const yy = y + 56 + j * 60; const q = marks && marks.get(id);
+          g.fillStyle = j % 2 ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.12)'; rrect(g, 48, yy, W - 96, 54, 14); g.fill();
+          g.fillStyle = q ? '#2BD4C7' : 'rgba(255,255,255,.25)'; g.beginPath(); g.arc(96, yy + 27, 19, 0, Math.PI * 2); g.fill();
+          g.font = '700 26px ' + HDF; g.fillStyle = q ? '#1E0B3A' : '#fff'; const ps = String(start + j + 1); g.fillText(ps, 96 - g.measureText(ps).width / 2, yy + 36);
+          g.font = '700 30px ' + BDF; g.fillStyle = '#fff'; g.fillText(clip(g, name(id), 560), 132, yy + 38);
+          g.font = '700 34px ' + HDF; [String(x.pts), x.v + '-' + x.d, one ? signed(x.pf - x.pa) : x.sw + ':' + x.sl].forEach((v, k) => { const xx = [780, 890, 1010][k]; g.fillStyle = k === 0 ? '#FFE14D' : '#fff'; g.fillText(v, xx - g.measureText(v).width, yy + 39); });
+        });
+      } });
+    }
+  };
+  const rankRow = (pos, ids) => B.push({ h: 66, draw: (g, y) => {
+    const col = pos === 1 ? '#FFE14D' : pos === 2 ? '#E3E7EE' : pos === 3 ? '#E8A66B' : 'rgba(255,255,255,.25)';
+    g.fillStyle = 'rgba(255,255,255,.10)'; rrect(g, 48, y + 4, W - 96, 58, 16); g.fill();
+    g.fillStyle = col; rrect(g, 64, y + 14, 74, 38, 12); g.fill();
+    g.font = '700 30px ' + HDF; g.fillStyle = pos <= 3 ? '#1E0B3A' : '#fff'; const ps = pos + 'º'; g.fillText(ps, 101 - g.measureText(ps).width / 2, y + 44);
+    g.font = (pos === 1 ? '800 ' : '700 ') + '32px ' + BDF; g.fillStyle = '#fff'; g.fillText(clip(g, ids.map(name).join('  ·  '), W - 260), 160, y + 44);
+  } });
+  const done = m => R.state(m) === 'done';
+  const playable = m => { const s2 = R.state(m); return s2 !== 'bye' && s2 !== 'void'; };
+  const tables = () => {
+    if (t.cfg.fmt === 'rr' && t.matches.length) { title('Tabela'); table('Classificação', rrTable(t, R), null); }
+    if (t.cfg.fmt === 'groups' && t.groups.length) {
+      const q = qualifiedList(t, R); const marks = new Map(); if (q.geral) q.list.forEach(e => marks.set(e.id, 1)); else q.tiers.forEach((ti, i) => { if (i < t.cfg.g.q) ti.forEach(e => marks.set(e.id, 1)); });
+      title('Classificação dos grupos'); q.tabs.forEach(gr => table('Grupo ' + gr.id, gr, marks));
+    }
+  };
+  const games = (list, ttl, byPhase) => { if (!list.length) return; title(ttl, list.length + ' jogo' + (list.length === 1 ? '' : 's')); let lb0 = ''; list.forEach(m => { const lb = m.ph === 'G' ? 'Grupo ' + m.g : m.ph === 'RR' ? '' : phaseLabel(t, m); if (byPhase && lb && lb !== lb0 && m.ph === 'K') { note2(lb, true); } lb0 = lb; match(m, false); }); };
+  const fr = finalRanking(t, R);
+  if (kind === 'full') {
+    if (fr) { title('Colocação final'); fr.forEach(gr => gr.ids.forEach(id => rankRow(gr.pos, [id]))); }
+    else { const pg = progress(t, R); note2(stageLabel(t, R) + ' · ' + pg.done + ' de ' + pg.total + ' jogos'); }
+    const ko = playOrder(t).filter(m => m.ph === 'K' && playable(m)); if (ko.length) games(ko.filter(done), 'Mata-mata', true);
+    tables();
+    games(playOrder(t).filter(m => (m.ph === 'G' || m.ph === 'RR') && done(m)), t.cfg.fmt === 'groups' ? 'Jogos da fase de grupos' : 'Todos os jogos', false);
+  } else if (kind === 'geral') {
+    if (fr) { title('Colocação final'); fr.filter(gr => gr.pos <= 4).forEach(gr => gr.ids.forEach(id => rankRow(gr.pos, [id]))); }
+    else { const pg = progress(t, R); note2(stageLabel(t, R) + ' · ' + pg.done + ' de ' + pg.total + ' jogos'); tables(); }
+    const last = playOrder(t).filter(done).sort((a, b) => ((b.res && b.res.at) || 0) - ((a.res && a.res.at) || 0)).slice(0, 6); if (last.length) { title('Últimos resultados'); last.forEach(m => match(m, false)); }
+    const nx = playOrder(t).filter(m => R.state(m) === 'ready').slice(0, 6); if (nx.length) { title('Próximos jogos'); nx.forEach(m => match(m, true)); }
+  } else if (kind === 'class') tables();
+  else if (kind === 'res') { const l = playOrder(t).filter(done).sort((a, b) => ((b.res && b.res.at) || 0) - ((a.res && a.res.at) || 0)).slice(0, 24); if (l.length) { title('Resultados', l.length + ' jogo' + (l.length === 1 ? '' : 's')); l.forEach(m => match(m, false)); } else note2('Nenhum resultado ainda.'); }
+  else if (kind === 'prox') { const l = playOrder(t).filter(m => { const s2 = R.state(m); return s2 === 'ready' || s2 === 'wait'; }).slice(0, 16); if (l.length) { title('Próximos jogos'); l.forEach(m => match(m, true)); } else note2('Nenhum jogo pendente.'); }
+  else if (kind === 'chave') { const ko = playOrder(t).filter(m => m.ph === 'K' && playable(m)); if (!ko.length) note2('O mata-mata ainda não foi gerado.'); else { title('Mata-mata'); let lb0 = ''; ko.forEach(m => { const lb = phaseLabel(t, m); if (lb !== lb0) { note2(lb, true); lb0 = lb; } match(m, !done(m)); }); } }
+  return B;
+}
+async function buildPages(p, noLogos) {
+  const t = S.ts[p.tid]; if (!t) throw new Error('sem campeonato');
+  await fontsReady();
+  const R = resolver(t); const tm = teamMap(t);
+  const blocks = imgBlocks(t, p.kind, R, tm); if (!blocks.length) throw new Error('nada para mostrar');
+  const probe = document.createElement('canvas').getContext('2d'); fitFont(probe, t.name, IW - 128, 84, 56, '700', HDF); const y0 = 180 + wrap2(probe, t.name, IW - 128).length * 82 + 20; const y1 = 170;
+  const pages = []; let cur = []; let y = y0;
+  blocks.forEach((b, i) => {
+    let nh = 0; for (let j = i; j < blocks.length && blocks[j].title; j++) nh += blocks[j + 1] ? blocks[j + 1].h : 0;
+    if (cur.length && y + b.h + (b.title ? nh : 0) > IBOT) { pages.push(cur); cur = []; y = y1; }
+    cur.push({ b, y }); y += b.h;
+  });
+  if (cur.length) pages.push(cur);
+  const logo = noLogos ? null : await loadImg(brandLogo());
+  const urls = [];
+  try {
+    pages.forEach((pg, i) => {
+      const c = document.createElement('canvas'); c.width = IW; c.height = IH; const g = c.getContext('2d');
+      imgBg(g); imgHead(g, t, pages.length > 1 ? (i + 1) + '/' + pages.length : '', i > 0);
+      pg.forEach(x => x.b.draw(g, x.y));
+      imgFoot(g, logo); urls.push(c.toDataURL('image/png'));
+    });
+  } catch (e) { if (!noLogos) return buildPages(p, true); throw e; }
+  return urls;
+}
+async function buildImage(p, noLogos) {
+  const t = S.ts[p.tid]; if (!t) throw new Error('sem campeonato');
+  await fontsReady();
+  const W = IW, H = IH; const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const R = resolver(t); const tm = teamMap(t);
+  imgBg(g);
+  let y = imgHead(g, t);
   const name = id => teamName(t, id, tm);
   if (p.kind === 'res') {
     const m = t.matches.find(x => x.id === p.mid); if (!m) throw new Error('jogo');
@@ -3489,15 +3853,7 @@ async function buildImage(p, noLogos) {
     if (fr) fr.filter(x => x.pos > 1 && x.pos <= 4).forEach(gr => { const txt = gr.pos + 'º  ' + gr.ids.map(name).join('  ·  '); g.font = '700 40px ' + HDF; g.fillStyle = '#fff'; const tt = clip(g, txt, W - 128); g.fillText(tt, (W - g.measureText(tt).width) / 2, y); y += 58; });
   }
   const logo = noLogos ? null : await loadImg(brandLogo());
-  const fy = H - 132; let tx = 64;
-  if (logo) {
-    g.save(); g.shadowColor = 'rgba(42,11,79,.28)'; g.shadowBlur = 22; g.shadowOffsetY = 6; g.beginPath(); g.arc(136, fy, 76, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); g.restore();
-    g.save(); g.beginPath(); g.arc(136, fy, 74, 0, Math.PI * 2); g.clip(); g.drawImage(logo, 62, fy - 74, 148, 148); g.restore();
-    tx = 240;
-  }
-  g.font = '700 50px ' + BRF; g.fillStyle = '#6A1FB0'; g.fillText('Na ', tx, fy + 4); const wNa = g.measureText('Na ').width; g.fillStyle = '#12A396'; g.fillText('Praia', tx + wNa, fy + 4);
-  g.font = '700 22px ' + BDF; g.fillStyle = '#7A6A50'; let ax = tx + 2; for (const ch of 'ARENA') { g.fillText(ch, ax, fy + 46); ax += g.measureText(ch).width + 12; }
-  g.font = '600 24px ' + BDF; g.fillStyle = '#7A6A50'; const tag = 'Vôlei de areia'; g.fillText(tag, W - 64 - g.measureText(tag).width, fy + 46);
+  imgFoot(g, logo);
   try { IMG.canvas = c; return c.toDataURL('image/png'); }
   catch (e) { if (!noLogos) return buildImage(p, true); throw e; }
 }
@@ -3631,10 +3987,15 @@ ACT.myPw = () => { if (!SITE || S.mode !== 'owner') return; closeAllModals(); op
 const STAFF = { list: null, loading: false };
 function randPw() { const w = ['praia', 'areia', 'rede', 'saque', 'bloqueio', 'ponto', 'quadra', 'dupla']; const a = new Uint32Array(2); crypto.getRandomValues(a); return w[a[0] % w.length] + '-' + String(1000 + a[1] % 9000); }
 async function loadStaff(force) {
-  const F = S.fb; if (!F || !isOwnerUser() || (STAFF.loading && !force)) return STAFF.list;
-  STAFF.loading = true;
-  try { const snap = await F.getDocs(F.collection(F.db, 'admins')); STAFF.list = snap.docs.map(d => Object.assign({ uid: d.id }, d.data() || {})).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))); }
-  catch (e) { STAFF.list = STAFF.list || []; toast('Não foi possível carregar os acessos agora.', 'err'); }
+  const F = S.fb; if (!F || !canManage() || (STAFF.loading && !force)) return STAFF.list;
+  STAFF.loading = true; const own = isOwnerUser(); const me = S.me.uid;
+  try {
+    const snap = await F.getDocs(own ? F.collection(F.db, 'admins') : F.query(F.collection(F.db, 'admins'), F.where('by', '==', me)));
+    STAFF.list = snap.docs.map(d => Object.assign({ uid: d.id }, d.data() || {})).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const gs = await F.getDocs(own ? F.collection(F.db, 'grants') : F.query(F.collection(F.db, 'grants'), F.where('by', '==', me)));
+    STAFF.grants = gs.docs.map(d => Object.assign({ id: d.id }, d.data() || {}));
+  }
+  catch (e) { STAFF.list = STAFF.list || []; STAFF.grants = STAFF.grants || []; toast('Não foi possível carregar os acessos agora.', 'err'); }
   STAFF.loading = false; if (UI.modal && UI.modal.kind === 'access') drawModal(); render(); return STAFF.list;
 }
 let AUTH2 = null;
@@ -3644,14 +4005,15 @@ async function makeAccount(email, pw) {
   const uid = cred.user.uid; try { await F.AU.signOut(AUTH2); } catch (e) { /* segue */ }
   return uid;
 }
-function inviteText(name, user, pw) { return '🏐 Acesso de organizador · Na Praia Arena\n\nOlá, ' + name + '!\nSite: ' + PUBLIC_URL + '#entrar\nUsuário: ' + user + '\nSenha temporária: ' + pw + '\n\nNo primeiro acesso, o site pede para você criar a sua senha.'; }
+function accessText(name, user, pw) { return '🏐 Acesso de organizador · Na Praia Arena\n\nOlá, ' + name + '!\nSite: ' + PUBLIC_URL + '#entrar\nUsuário: ' + user + '\nSenha temporária: ' + pw + '\n\nNo primeiro acesso, o site pede para você criar a sua senha.'; }
 MODALS.access = p => {
-  if (!isOwnerUser()) return sheet('Organizadores', note('warn', 'Só o responsável pela arena gerencia os acessos.'));
+  if (!canManage()) return sheet('Organizadores', note('warn', 'Só o responsável pela arena (ou quem ele autorizar) gerencia os acessos.'));
   if (p.done) {
-    const tx = inviteText(p.done.name, p.done.user, p.done.pw);
+    const tx = accessText(p.done.name, p.done.user, p.done.pw);
     return sheet('Acesso pronto', '<p class="mut">' + (p.done.reset ? 'Nova senha temporária criada para' : 'Acesso criado para') + ' <b>' + esc(p.done.name) + '</b>. Envie os dados abaixo para a pessoa; no primeiro acesso ela cria a própria senha.</p><div class="card stack inv"><div><span class="mut sm">Usuário</span><br><b style="font-size:20px">' + esc(p.done.user) + '</b></div><div><span class="mut sm">Senha temporária</span><br><b style="font-size:20px">' + esc(p.done.pw) + '</b></div></div><p class="mut sm">Anote ou envie agora: a senha temporária não aparece de novo.</p>',
       '<a class="btn sun" href="https://wa.me/?text=' + encodeURIComponent(tx) + '" target="_blank" rel="noopener">' + ic('msg') + 'Enviar no WhatsApp</a><button class="btn ghost" data-act="accCopy">' + ic('copy') + 'Copiar</button><button class="btn ghost" data-act="accBack">Voltar</button>');
   }
+  if (!isOwnerUser()) return accessMgr(p);
   const L = STAFF.list;
   let b = '<p class="mut">Crie acessos com usuário e senha temporária, sem precisar de e-mail. A pessoa troca a senha no primeiro acesso. Organizadores criam e gerenciam campeonatos; só você cria e remove acessos.</p>';
   b += '<form class="card stack" data-sub="accNew"><header>' + ic('plus') + '<h3>Novo acesso</h3></header>' +
@@ -3659,20 +4021,52 @@ MODALS.access = p => {
     '<label class="fld"><span>Usuário (para entrar)</span><input name="user" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ex.: carla" required></label>' +
     '<label class="fld"><span>Senha temporária</span><input name="pw" maxlength="40" value="' + esc(p.pw || randPw()) + '" autocapitalize="none" spellcheck="false"></label>' +
     '<label class="fld"><span>Pode gerenciar</span><select name="all"><option value="0">Só os campeonatos que criar (e os que você liberar)</option><option value="1">Todos os campeonatos</option></select></label>' +
+    '<label class="sw"><input type="checkbox" name="mng"><span>Pode criar acessos para ajudantes nos campeonatos dele(a)</span></label>' +
     '<p class="err" id="acc_e" role="alert"></p><button class="btn sun" type="submit">' + ic('check') + 'Criar acesso</button></form>';
   b += '<div class="sec"><div class="ghd">Organizadores com acesso</div>';
   if (!L) b += '<p class="mut">Carregando…</p>';
   else if (!L.length) b += '<p class="mut">Ninguém além de você por enquanto.</p>';
-  else b += '<div class="list">' + L.map(a => '<div class="li acc-li"><span class="seed">' + ic('users') + '</span><span class="nm"><b>' + esc(a.name || a.user || 'Organizador') + '</b>' + (a.temp ? ' <span class="chip">senha temporária</span>' : '') + '<br><span class="mut sm">' + (a.user ? 'usuário ' + esc(a.user) + ' · ' : 'e-mail · ') + (a.all === false ? 'só os campeonatos dele(a)' : 'todos os campeonatos') + '</span></span><span class="acc-act">' + (a.user ? '<button class="btn ghost sm" data-act="accReset" data-uid="' + esc(a.uid) + '">Nova senha</button>' : '') + '<button class="btn ghost sm" data-act="accRole" data-uid="' + esc(a.uid) + '">' + (a.all === false ? 'Liberar todos' : 'Só os dele(a)') + '</button><button class="btn danger sm" data-act="accDel" data-uid="' + esc(a.uid) + '">Remover</button></span></div>').join('') + '</div>';
+  else b += '<div class="list">' + L.map(a => '<div class="li acc-li"><span class="seed">' + ic('users') + '</span><span class="nm"><b>' + esc(a.name || a.user || 'Organizador') + '</b>' + (a.temp ? ' <span class="chip">senha temporária</span>' : '') + '<br><span class="mut sm">' + (a.user ? 'usuário ' + esc(a.user) + ' · ' : 'e-mail · ') + (a.all === false ? 'só os campeonatos dele(a)' : 'todos os campeonatos') + (a.mng ? ' · <b>cria acessos</b>' : '') + (a.by && a.by !== S.me.uid ? ' · criado por ' + esc(staffName(a.by)) : '') + '</span></span><span class="acc-act">' + (a.user ? '<button class="btn ghost sm" data-act="accReset" data-uid="' + esc(a.uid) + '">Nova senha</button>' : '') + '<button class="btn ghost sm" data-act="accRole" data-uid="' + esc(a.uid) + '">' + (a.all === false ? 'Liberar todos' : 'Só os dele(a)') + '</button><button class="btn ghost sm" data-act="accMng" data-uid="' + esc(a.uid) + '">' + (a.mng ? 'Não pode criar acessos' : 'Pode criar acessos') + '</button><button class="btn danger sm" data-act="accDel" data-uid="' + esc(a.uid) + '">Remover</button></span></div>').join('') + '</div>';
   b += '</div>';
   return sheet('Organizadores', b);
 };
-ACT.access = () => { if (!isOwnerUser()) return; closeAllModals(); openModal('access', {}); loadStaff(true); };
+ACT.access = () => { if (!canManage()) return; closeAllModals(); openModal('access', {}); loadStaff(true); };
+function staffName(uid) { const a = (STAFF.list || []).find(x => x.uid === uid); return a ? a.name || a.user || 'organizador' : 'outro organizador'; }
+/* Tela de quem cria acessos só para os próprios campeonatos */
+function accessMgr(p) {
+  const L = STAFF.list; const mine = myTs();
+  let b = '<p class="mut">Crie acessos para quem vai ajudar nos seus campeonatos. Cada ajudante só edita os campeonatos que você liberar para ele(a), e troca a senha no primeiro acesso.</p>';
+  b += '<form class="card stack" data-sub="accNew"><header>' + ic('plus') + '<h3>Novo ajudante</h3></header>' +
+    '<label class="fld"><span>Nome</span><input name="name" maxlength="60" placeholder="Ex.: João" required></label>' +
+    '<label class="fld"><span>Usuário (para entrar)</span><input name="user" maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ex.: joao" required></label>' +
+    '<label class="fld"><span>Senha temporária</span><input name="pw" maxlength="40" value="' + esc(p.pw || randPw()) + '" autocapitalize="none" spellcheck="false"></label>' +
+    (mine.length ? '<div class="fld"><span>Liberar nos campeonatos</span></div>' + mine.map(t => '<label class="sw"><input type="checkbox" name="tid" value="' + esc(t.id) + '" checked><span>' + esc(t.name + (t.cat ? ' · ' + t.cat : '')) + '</span></label>').join('') : '<p class="mut sm">Você ainda não tem campeonatos. Depois de criar um, libere o ajudante em Ajustes → Quem pode editar.</p>') +
+    '<p class="err" id="acc_e" role="alert"></p><button class="btn sun" type="submit">' + ic('check') + 'Criar acesso</button></form>';
+  b += '<div class="sec"><div class="ghd">Seus ajudantes</div>';
+  if (!L) b += '<p class="mut">Carregando…</p>';
+  else if (!L.length) b += '<p class="mut">Nenhum ajudante por enquanto.</p>';
+  else b += '<div class="list">' + L.map(a => { const n = (STAFF.grants || []).filter(g => g.uid === a.uid).length; return '<div class="li acc-li"><span class="seed">' + ic('users') + '</span><span class="nm"><b>' + esc(a.name || a.user || 'Ajudante') + '</b>' + (a.temp ? ' <span class="chip">senha temporária</span>' : '') + '<br><span class="mut sm">usuário ' + esc(a.user || '') + ' · ' + n + ' campeonato' + (n === 1 ? '' : 's') + ' liberado' + (n === 1 ? '' : 's') + '</span></span><span class="acc-act"><button class="btn ghost sm" data-act="accReset" data-uid="' + esc(a.uid) + '">Nova senha</button><button class="btn danger sm" data-act="accDel" data-uid="' + esc(a.uid) + '">Remover</button></span></div>'; }).join('') + '</div>';
+  return sheet('Ajudantes', b + '</div>');
+}
+async function grantSet(tid, uid, on) {
+  const F = S.fb; const id = tid + '_' + uid; const ref = F.doc(F.db, 'grants/' + id);
+  if (on) await F.setDoc(ref, { tid, uid, by: S.me.uid, at: Date.now() }); else await F.deleteDoc(ref);
+  STAFF.grants = (STAFF.grants || []).filter(g => g.id !== id); if (on) STAFF.grants.push({ id, tid, uid, by: S.me.uid });
+}
+async function grantsSwap(oldUid, newUid) {
+  const gs = (STAFF.grants || []).filter(g => g.uid === oldUid);
+  for (const g of gs) { try { if (newUid) await grantSet(g.tid, newUid, true); await grantSet(g.tid, oldUid, false); } catch (e) { /* segue */ } }
+}
+ACT.accMng = async el => {
+  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !isOwnerUser()) return;
+  try { await F.setDoc(F.doc(F.db, 'admins/' + a.uid), { mng: !a.mng }, { merge: true }); a.mng = !a.mng; drawModal(); toast(a.mng ? 'Pode criar acessos nos campeonatos dele(a)' : 'Não cria mais acessos', 'ok'); } catch (err) { toast('Não foi possível mudar agora.', 'err'); }
+};
 ACT.accBack = () => { const p = UI.modal && UI.modal.props; if (p) { p.done = null; p.pw = ''; } drawModal(); };
-ACT.accCopy = () => { const p = UI.modal && UI.modal.props; if (p && p.done) copyText(inviteText(p.done.name, p.done.user, p.done.pw), 'Dados do acesso copiados'); };
+ACT.accCopy = () => { const p = UI.modal && UI.modal.props; if (p && p.done) copyText(accessText(p.done.name, p.done.user, p.done.pw), 'Dados do acesso copiados'); };
 SUB.accNew = async form => {
-  const F = S.fb; const e = $('#acc_e'); if (!F || !isOwnerUser() || STAFF.busy) return;
-  const fd = new FormData(form); const name = String(fd.get('name') || '').trim().slice(0, 60); const user = userSlug(fd.get('user')); const pw = String(fd.get('pw') || '').trim(); const all = fd.get('all') === '1';
+  const F = S.fb; const e = $('#acc_e'); if (!F || !canManage() || STAFF.busy) return;
+  const own = isOwnerUser();
+  const fd = new FormData(form); const name = String(fd.get('name') || '').trim().slice(0, 60); const user = userSlug(fd.get('user')); const pw = String(fd.get('pw') || '').trim(); const all = own && fd.get('all') === '1'; const mng = own && !!fd.get('mng'); const tids = own ? [] : fd.getAll('tid').map(String);
   if (!name) { e.textContent = 'Digite o nome da pessoa.'; return; }
   if (user.length < 3 || user.length > 30) { e.textContent = 'O usuário precisa ter de 3 a 30 letras ou números (sem espaços).'; return; }
   if (pw.length < 6) { e.textContent = 'A senha temporária precisa ter pelo menos 6 caracteres.'; return; }
@@ -3682,8 +4076,9 @@ SUB.accNew = async form => {
     if (ex.exists()) { STAFF.busy = false; e.textContent = 'Este usuário já existe. Escolha outro.'; return; }
     const email = user.replace(/[^a-z0-9]/g, '') + '.' + newId('').slice(-6) + '@napraiaarena.firebaseapp.com';
     const uid = await makeAccount(email, pw);
-    await F.setDoc(F.doc(F.db, 'admins/' + uid), { name, user, all, temp: true, at: Date.now() });
-    await F.setDoc(F.doc(F.db, 'usernames/' + user), { e: email, uid });
+    await F.setDoc(F.doc(F.db, 'admins/' + uid), own ? { name, user, all, mng, temp: true, at: Date.now() } : { name, user, all: false, mng: false, temp: true, at: Date.now(), by: S.me.uid });
+    await F.setDoc(F.doc(F.db, 'usernames/' + user), own ? { e: email, uid } : { e: email, uid, by: S.me.uid });
+    for (const tid of tids) { if (myTs().some(t => t.id === tid)) { try { await grantSet(tid, uid, true); } catch (er) { /* segue */ } } }
     STAFF.busy = false; UI.modal.props.done = { name, user, pw }; drawModal(); loadStaff(true);
   } catch (err) { STAFF.busy = false; const c = String(err && err.code || ''); const el = $('#acc_e'); if (el) el.textContent = /weak-password/.test(c) ? 'Senha temporária fraca demais.' : /operation-not-allowed|admin-restricted/.test(c) ? 'O Firebase não permite criar contas: em Authentication → Configurações, deixe a criação de contas ativada.' : /permission/.test(c) ? 'Sem permissão. Confira se as regras do Firestore foram atualizadas.' : 'Não foi possível criar o acesso agora. Tente de novo.'; }
 };
@@ -3691,31 +4086,41 @@ function swapEditor(oldUid, newUid) {
   Object.values(S.ts).forEach(t => { const i = (t.eds || []).indexOf(oldUid); if (i < 0) return; const e = t.eds.slice(); if (newUid) e[i] = newUid; else e.splice(i, 1); t.eds = Array.from(new Set(e)); persist(t, 'Organizadores'); });
 }
 ACT.accReset = async el => {
-  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !a.user || !isOwnerUser()) return;
+  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !a.user || !canManage()) return;
+  const own = isOwnerUser();
   if (!(await ask('Nova senha temporária para ' + (a.name || a.user) + '?', 'A senha atual deixa de funcionar. A pessoa entra com a senha nova e cria outra no primeiro acesso.', 'Gerar senha'))) return;
   const pw = randPw();
   try {
     const email = a.user.replace(/[^a-z0-9]/g, '') + '.' + newId('').slice(-6) + '@napraiaarena.firebaseapp.com';
     const uid = await makeAccount(email, pw);
-    await F.setDoc(F.doc(F.db, 'admins/' + uid), { name: a.name || a.user, user: a.user, all: a.all !== false, temp: true, at: Date.now() });
-    await F.setDoc(F.doc(F.db, 'usernames/' + a.user), { e: email, uid });
+    const nd = { name: a.name || a.user, user: a.user, all: a.all !== false, mng: a.mng === true, temp: true, at: Date.now() }; if (a.by) nd.by = a.by;
+    if (!own) { nd.all = false; nd.mng = false; nd.by = S.me.uid; }
+    await F.setDoc(F.doc(F.db, 'admins/' + uid), nd);
+    await F.setDoc(F.doc(F.db, 'usernames/' + a.user), a.by || !own ? { e: email, uid, by: nd.by } : { e: email, uid });
+    await grantsSwap(a.uid, uid);
     await F.deleteDoc(F.doc(F.db, 'admins/' + a.uid));
-    swapEditor(a.uid, uid);
+    if (own) swapEditor(a.uid, uid);
     openModal('access', { done: { name: a.name || a.user, user: a.user, pw, reset: true } }); loadStaff(true);
   } catch (err) { toast('Não foi possível gerar a senha agora.', 'err'); }
 };
 ACT.accDel = async el => {
-  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !isOwnerUser()) return;
+  const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !canManage()) return;
   if (!(await ask('Remover o acesso de ' + (a.name || a.user || 'organizador') + '?', 'A pessoa deixa de conseguir editar. Os campeonatos que ela criou continuam no site.', 'Remover', true))) return;
   try {
+    await grantsSwap(a.uid, null);
     await F.deleteDoc(F.doc(F.db, 'admins/' + a.uid));
     if (a.user) await F.deleteDoc(F.doc(F.db, 'usernames/' + a.user));
-    swapEditor(a.uid, null); toast('Acesso removido', 'ok'); openModal('access', {}); loadStaff(true);
+    if (isOwnerUser()) swapEditor(a.uid, null); toast('Acesso removido', 'ok'); openModal('access', {}); loadStaff(true);
   } catch (err) { toast('Não foi possível remover agora.', 'err'); }
 };
 ACT.accRole = async el => {
   const F = S.fb; const a = (STAFF.list || []).find(x => x.uid === el.dataset.uid); if (!F || !a || !isOwnerUser()) return;
   try { await F.setDoc(F.doc(F.db, 'admins/' + a.uid), { all: a.all === false }, { merge: true }); a.all = a.all === false; drawModal(); toast(a.all ? 'Pode gerenciar todos os campeonatos' : 'Só os campeonatos dele(a)', 'ok'); } catch (err) { toast('Não foi possível mudar agora.', 'err'); }
+};
+CH.grT = async el => {
+  const t = curT(); if (!t || !canManage() || isOwnerUser()) return;
+  try { await grantSet(t.id, el.value, !!el.checked); toast(el.checked ? 'Liberado neste campeonato' : 'Acesso a este campeonato retirado', 'ok'); } catch (e) { toast('Não foi possível mudar agora.', 'err'); }
+  render();
 };
 CH.edT = el => {
   const t = curT(); if (!t || !isOwnerUser()) return; const uid = el.value; const s = new Set(t.eds || []);
@@ -3943,6 +4348,34 @@ ACT.imgSave = async () => {
 };
 ACT.share = el => { const t = curT(); if (!t) return; openModal('share', { tid: t.id, k: el.dataset.k || 'geral' }); };
 ACT.shareKind = el => { UI.modal.props.k = el.dataset.k; drawModal(); };
+ACT.shareMode = el => { UI.modal.props.mode = el.dataset.k; drawModal(); };
+ACT.shareFull = el => { const t = curT(); if (!t) return; openModal('share', { tid: t.id, k: 'full', mode: el.dataset.k === 'img' ? 'img' : 'txt' }); };
+function canShareFiles() { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'image/png' })], 'a.png', { type: 'image/png' })] })); } catch (e) { return false; } }
+function dataUrlBlob(u) { const parts = u.split(','); const bin = atob(parts[1]); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); return new Blob([arr], { type: 'image/png' }); }
+function shareImgs(p) { const t = S.ts[p.tid]; const im = p.imgs && p.imgs[p.k]; return t && im && im.urls ? { t, urls: im.urls, base: fileSlug(t.name) + '-' + p.k } : null; }
+ACT.imgsShare = async () => {
+  const x = shareImgs(UI.modal && UI.modal.props); if (!x) return;
+  const files = x.urls.map((u, i) => new File([dataUrlBlob(u)], x.base + (x.urls.length > 1 ? '-' + (i + 1) : '') + '.png', { type: 'image/png' }));
+  try { await navigator.share({ files, title: x.t.name }); } catch (e) { if (e && e.name !== 'AbortError') toast('Não foi possível abrir o compartilhamento. Use Salvar.', 'err'); }
+};
+ACT.imgsSave = async () => {
+  const x = shareImgs(UI.modal && UI.modal.props); if (!x) return;
+  let ok = 0; for (let i = 0; i < x.urls.length; i++) { const r = await saveFile(x.base + (x.urls.length > 1 ? '-' + (i + 1) : '') + '.png', dataUrlBlob(x.urls[i])); if (r === 'ok') ok++; }
+  if (ok) toast(ok > 1 ? ok + ' imagens salvas' : 'Imagem salva', 'ok');
+};
+MODAL_AFTER.share = p => {
+  if (p.mode !== 'img') return; const t = S.ts[p.tid]; if (!t) return;
+  const sh = $('#modal .seg[data-keep="wak"] .on'); const k = p.k && sh && sh.dataset.k === p.k ? p.k : (sh ? sh.dataset.k : p.k); p.k = k;
+  p.imgs = p.imgs || {}; if (p.imgs[k]) return;
+  const im = p.imgs[k] = { busy: true, urls: [] };
+  const job = async () => {
+    const urls = [];
+    if (k === 'final' || (k === 'full' && finalRanking(t))) urls.push(await buildImage({ tid: t.id, kind: 'podio' }));
+    if (k !== 'final') (await buildPages({ tid: t.id, kind: k })).forEach(u => urls.push(u));
+    return urls;
+  };
+  job().then(u => { im.urls = u; }).catch(e => { if (window.console) console.error(e); im.err = 'Não foi possível gerar a imagem.'; }).then(() => { im.busy = false; if (UI.modal && UI.modal.props === p) drawModal(); });
+};
 ACT.copyWA = () => { const p = UI.modal.props; const t = S.ts[p.tid]; const ta = $('#watext'); copyText(ta ? ta.value : waText(t, p.k), 'Copiado! Agora é só colar no WhatsApp.'); };
 function fileFor(t, k) { if (k === 'res') return { name: fileSlug(t.name) + '-resultados.csv', data: csvResults(t) }; if (k === 'class') return { name: fileSlug(t.name) + '-classificacao.csv', data: csvStandings(t) }; return { name: fileSlug(t.name) + '-backup.json', data: backupJSON([t]) }; }
 ACT.dl = async el => { const t = S.ts[UI.modal.props.tid]; const f = fileFor(t, el.dataset.k); const r = await saveFile(f.name, f.data); if (r === 'ok') toast('Arquivo salvo', 'ok'); else if (r === 'none') toast('Aqui não dá para baixar; use Copiar.', 'err'); };
@@ -4223,7 +4656,31 @@ CH.scoreField = el => { const t = curT(); const sc = Object.assign({}, t.cfg.sco
 CH.tbPreset = el => { const t = curT(); t.cfg.tb = el.value === 'custom' ? { preset: 'custom', list: clone(t.cfg.tb.list) } : { preset: el.value }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
 ACT.tbMove = el => { const t = curT(); const L = t.cfg.tb.list.slice(); const i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= L.length) return; const a = L[i]; L[i] = L[j]; L[j] = a; t.cfg.tb = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
 ACT.tbDel = el => { const t = curT(); const L = t.cfg.tb.list.slice(); if (L.length <= 1) { toast('Deixe pelo menos um critério.', 'err'); return; } L.splice(+el.dataset.i, 1); t.cfg.tb = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
-CH.tbAdd = el => { if (!el.value) return; const t = curT(); const L = t.cfg.tb.list.concat([{ k: el.value }]); t.cfg.tb = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
+function addBeforeDraw(L, k) { const i = L.findIndex(x => x.k === 'rnd'); if (i < 0) L.push({ k }); else L.splice(i, 0, { k }); return L; }
+CH.tbAdd = el => { if (!el.value) return; const t = curT(); const L = addBeforeDraw(t.cfg.tb.list.slice(), el.value); t.cfg.tb = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
+function tbgList(t) { return t.cfg.tbg.preset === 'custom' ? t.cfg.tbg.list.slice() : crossList(t.cfg).map(x => ({ k: x.k })); }
+function tbgSave(t, L) { t.cfg.tbg = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate entre grupos'); render(); }
+CH.tbgPreset = el => { const t = curT(); if (!t || !canEdit()) return; if (el.value === 'custom') tbgSave(t, tbgList(t)); else { t.cfg.tbg = { preset: 'auto' }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate entre grupos'); render(); } };
+ACT.tbgMove = el => { const t = curT(); if (!t || !canEdit()) return; const L = tbgList(t); const i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= L.length) return; const a = L[i]; L[i] = L[j]; L[j] = a; tbgSave(t, L); };
+ACT.tbgDel = el => { const t = curT(); if (!t || !canEdit()) return; const L = tbgList(t); if (L.length <= 1) { toast('Deixe pelo menos um critério.', 'err'); return; } L.splice(+el.dataset.i, 1); tbgSave(t, L); };
+CH.tbgAdd = el => { if (!el.value) return; const t = curT(); if (!t || !canEdit()) return; tbgSave(t, addBeforeDraw(tbgList(t), el.value)); };
+CH.cab = el => {
+  const t = curT(); if (!t || !canEdit()) return;
+  if (t.stage !== 'setup') { toast('As cabeças de chave valem para o sorteio. Para mudar, refaça o sorteio.', 'err'); render(); return; }
+  const x = t.teams.find(y => y.id === el.value); if (!x) return;
+  if (el.checked && t.teams.filter(y => y.cab).length >= seedMax(t)) { el.checked = false; toast('Já são ' + seedMax(t) + ' cabeças de chave, o máximo para este sorteio.', 'err'); return; }
+  x.cab = !!el.checked; persist(t, x.cab ? 'Cabeça de chave' : 'Cabeça de chave removida'); render();
+};
+const TIE_DEMO_ID = 'tsimdesempate1';
+ACT.tieDemoOff = () => { LS.set('tieDemoOff', 1); render(); };
+ACT.tieDemo = () => {
+  if (!canEdit()) return;
+  UI.nextTab = 'class';
+  if (S.ts[TIE_DEMO_ID]) { go(TIE_DEMO_ID); return; }
+  const t = makeTieDemo(); t.id = TIE_DEMO_ID;
+  if (SITE && S.me && S.me.role !== 'owner') t.eds = [S.me.uid];
+  persist(t, 'Simulação criada', true); go(t.id);
+};
 let qTimer = 0;
 IN.q = el => { UI.f.q = el.value; clearTimeout(qTimer); qTimer = setTimeout(render, 160); };
 
