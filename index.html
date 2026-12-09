@@ -2535,7 +2535,7 @@ function syncSubs() {
 function routeFromHash() {
   let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { h = ''; }
   if (/^t[a-z0-9]{6,40}$/.test(h)) { UI.route = 't'; if (UI.tid !== h) { UI.tid = h; UI.tab = UI.nextTab || null; UI.f = { ph: 'all', st: 'all', q: '' }; UI.draft = null; UI.sel = null; } UI.nextTab = null; }
-  else if (h === 'novo') UI.route = 'new';
+  else if (h === 'novo') { if (UI.route !== 'new') { UI.nf = null; UI.nfm = null; } UI.route = 'new'; }
   else if (SITE && h === 'entrar') { UI.route = 'home'; UI.wantLogin = true; }
   else UI.route = 'home';
 }
@@ -2687,7 +2687,17 @@ function open2Card() {
 /* ---------- Novo campeonato ---------- */
 const CATS = ['Masculino', 'Feminino', 'Misto', 'Open', 'Amador', 'Iniciante', 'Sub-17', 'Sub-19', 'Sub-21', 'Master 40+', 'Master 50+'];
 function fmtOptions(sel) { return FMT_PRESETS.map(p => '<option value="' + p.k + '"' + (p.k === sel ? ' selected' : '') + '>' + esc(p.label) + '</option>').join(''); }
+/* Novo campeonato: as regras ficam num rascunho (UI.nf) para não se perderem quando a tela redesenha */
+function nfInit() { if (!UI.nf) { const c = defaultCfg(); c.fmt = 'groups'; c.match = normFmt((FMT_PRESETS.find(x => x.k === 's21') || FMT_PRESETS[0]).f); UI.nf = normCfg(c); UI.nfm = 's21'; } return UI.nf; }
+function nfRulesHTML() {
+  const c = nfInit();
+  if (c.fmt === 'king') return note('info', 'No Rei/Rainha da Praia a classificação é individual: vitórias, depois saldo de pontos, pontos feitos e sorteio. Não há pontuação de tabela: o quarteto final joga no mesmo formato.');
+  if (c.fmt === 'se' || c.fmt === 'de') return '<p class="mut sm">No mata-mata não há tabela, então pontuação e critérios de desempate não se aplicam.</p>';
+  return rulesEditorHTML(c);
+}
+function nfRulesDraw() { const box = document.getElementById('nf_rules'); if (box) box.innerHTML = nfRulesHTML(); }
 function viewNew() {
+  const nf = nfInit();
   const fmts = [['groups', 'Grupos + mata-mata', 'Como o Circuito Brasileiro: grupos todos contra todos e as melhores seguem para a chave.', 'table'], ['rr', 'Pontos corridos', 'Todas as duplas se enfrentam. Vence quem somar mais pontos.', 'list'], ['se', 'Mata-mata', 'Eliminatória simples: perdeu, está fora. Opção de disputa de 3º lugar.', 'bracket'], ['de', 'Dupla eliminação', 'Quem perde vai para a repescagem; só sai com duas derrotas.', 'refresh'], ['king', 'Rei/Rainha da Praia', 'Inscrição individual: em grupos de 4, cada atleta joga com todos como parceiro. Os melhores seguem até o quarteto final.', 'medal']];
   return '<section class="hero"><div class="wrap"><div class="th-nav"><a class="gl" href="#" data-act="home" aria-label="Voltar aos campeonatos">' + ic('back') + '</a></div><h1 style="margin-top:8px">Novo campeonato</h1><p>Leva um minuto. Dá para ajustar tudo depois.</p></div></section>' +
     '<div class="wrap lift"><form class="stack" data-sub="create" style="max-width:760px;padding-bottom:110px">' +
@@ -2697,12 +2707,10 @@ function viewNew() {
     '<label class="sw"><input type="checkbox" name="pub" checked><span>Mostrar na página do público</span></label></div>' +
     '<div class="card stack"><header>' + ic('cal') + '<h3>Dias</h3></header>' + [['0', 'Um dia só', 'Todos os jogos no mesmo dia.'], ['1', 'Vários dias', 'Você escolhe a data de cada rodada ou de cada jogo. A classificação soma todos os dias.']].map((x, i) => '<label class="opt' + (i === 0 ? ' on' : '') + '"><input class="vh" type="radio" name="multi" value="' + x[0] + '"' + (i === 0 ? ' checked' : '') + ' data-ch="newMulti"><span class="oi">' + ic('cal') + '</span><span><b>' + x[1] + '</b><br><span class="mut sm">' + x[2] + '</span></span></label>').join('') +
     '<p class="mut sm" id="nm_hint" hidden>Depois do sorteio, você escolhe a data de cada rodada ou de jogos avulsos: um dia pode ter só alguns jogos. Fica em Jogos → Datas.</p></div>' +
-    '<div class="card stack"><header>' + ic('bracket') + '<h3>Formato</h3></header>' + fmts.map((f, i) => '<label class="opt' + (i === 0 ? ' on' : '') + '"><input class="vh" type="radio" name="fmt" value="' + f[0] + '"' + (i === 0 ? ' checked' : '') + ' data-ch="optRadio"><span class="oi">' + ic(f[3]) + '</span><span><b>' + f[1] + '</b><br><span class="mut sm">' + f[2] + '</span></span></label>').join('') + '</div>' +
-    '<div class="card stack"><header>' + ic('ball') + '<h3>Regras</h3></header><label class="fld"><span>Formato das partidas</span><select name="mfmt" data-ch="newMfmt">' + fmtOptions('s21') + '</select></label>' +
-    '<label class="fld"><span>Formato da final</span><select name="ffmt"><option value="same">Igual às outras partidas</option>' + FMT_PRESETS.map(p => '<option value="' + p.k + '">' + esc(p.label) + '</option>').join('') + '</select></label>' +
-    '<label class="fld"><span>Pontuação na tabela</span><select name="score">' + Object.keys(SCORING_PRESETS).map(k => '<option value="' + k + '">' + esc(SCORING_PRESETS[k].label) + '</option>').join('') + '</select></label>' +
-    '<label class="fld"><span>Critérios de desempate</span><select name="tb">' + Object.keys(TB_PRESETS).map(k => '<option value="' + k + '">' + esc(TB_PRESETS[k].label) + '</option>').join('') + '</select></label>' +
-    '<p class="note" id="nf_one">' + ic('info') + '<span>Set único: na tabela, vitória e derrota valem sempre a mesma pontuação, e critérios de sets (sets average, saldo de sets) não entram no desempate.</span></p>' +
+    '<div class="card stack"><header>' + ic('bracket') + '<h3>Formato</h3></header>' + fmts.map((f, i) => '<label class="opt' + (f[0] === nf.fmt ? ' on' : '') + '"><input class="vh" type="radio" name="fmt" value="' + f[0] + '"' + (f[0] === nf.fmt ? ' checked' : '') + ' data-ch="optRadio"><span class="oi">' + ic(f[3]) + '</span><span><b>' + f[1] + '</b><br><span class="mut sm">' + f[2] + '</span></span></label>').join('') + '</div>' +
+    '<div class="card stack"><header>' + ic('ball') + '<h3>Regras</h3></header><label class="fld"><span>Formato das partidas</span><select name="mfmt" data-ch="newMfmt">' + fmtOptions(UI.nfm || 's21') + '</select></label>' +
+    '<div id="nf_tab"' + (nf.fmt === 'king' ? ' hidden' : '') + '><label class="fld"><span>Formato da final</span><select name="ffmt"><option value="same">Igual às outras partidas</option>' + FMT_PRESETS.map(p => '<option value="' + p.k + '">' + esc(p.label) + '</option>').join('') + '</select></label></div>' +
+    '<div id="nf_rules" class="stack">' + nfRulesHTML() + '</div>' +
     '<p class="mut sm">Você pode mudar o formato de cada fase (mata-mata, semifinais e final), a pontuação e os desempates depois, em Ajustes.</p></div>' +
     '<button class="btn sun big wide" type="submit">' + ic('check') + 'Criar campeonato</button></form></div>';
 }
@@ -3550,6 +3558,31 @@ function edsCard(t) {
   else h += '<p class="mut sm">Organizadores com acesso "só os campeonatos dele(a)" aparecem aqui para você liberar este campeonato.</p>';
   return h + '</div>';
 }
+/* Pontuação na tabela, desempate dentro do grupo e entre grupos: o mesmo editor em Ajustes e no novo campeonato */
+function rulesEditorHTML(c) {
+  let h = '';
+    const sc = c.scoring; const scKeys = Object.keys(SCORING_PRESETS); const one = oneSet(c);
+  h += (one ? '<p class="mut sm">Jogos em set único: não existe 2×0 ou 2×1, então toda vitória soma os mesmos pontos na tabela (e toda derrota também). Critérios de sets não entram no desempate.</p>' : '') + '<label class="fld"><span>Pontuação na tabela</span><select id="c_scorep" data-ch="scorePreset">' + scKeys.map(k => '<option value="' + k + '"' + (sc.preset === k ? ' selected' : '') + '>' + esc(scoreLabel(k, one)) + '</option>').join('') + '<option value="custom"' + (sc.preset === 'custom' ? ' selected' : '') + '>Personalizada…</option></select></label>';
+  if (sc.preset === 'custom') h += '<div class="grid2" style="padding:12px;border-radius:14px;background:var(--sf2)">' + (one ? [['w20', 'Vitória', 'w21'], ['l02', 'Derrota', 'l12'], ['wo', 'Derrota por W.O.']] : [['w20', 'Vitória por 2×0', ''], ['w21', 'Vitória por 2×1', ''], ['l12', 'Derrota por 1×2', ''], ['l02', 'Derrota por 0×2', ''], ['wo', 'Derrota por W.O.', '']]).map(x => '<label class="fld"><span>' + x[1] + '</span><input id="c_sc_' + x[0] + '" type="number" inputmode="numeric" min="-9" max="99" value="' + sc[x[0]] + '" data-ch="scoreField" data-f="' + x[0] + '"' + (x[2] ? ' data-f2="' + x[2] + '"' : '') + '></label>').join('') + '</div>';
+  h += '<label class="fld"><span>' + (c.fmt === 'groups' ? 'Desempate dentro do grupo' : 'Critérios de desempate') + '</span><select id="c_tbp" data-ch="tbPreset">' + Object.keys(TB_PRESETS).map(k => '<option value="' + k + '"' + (c.tb.preset === k ? ' selected' : '') + '>' + esc(TB_PRESETS[k].label + (k === 'cbv' ? ' (padrão da confederação)' : '')) + '</option>').join('') + '<option value="custom"' + (c.tb.preset === 'custom' ? ' selected' : '') + '>Personalizado (escolher os critérios)…</option></select></label>';
+  if (c.tb.preset !== 'custom') h += '<ol class="tie-ol mut sm">' + effCrit(c).filter(x => !(x.k === 'seed' && !c.useRank)).map(x => '<li><b>' + esc(critLabel(x)) + '</b> — ' + esc(CRIT[x.k].desc) + '</li>').join('') + '</ol><p class="mut sm">Para escolher outros critérios ou mudar a ordem, use "Personalizado".</p>';
+  else {
+    h += '<div class="list">' + c.tb.list.map((x, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm">' + esc(CRIT[x.k].label) + (x.n ? ' <span class="mut sm">(' + (x.n === 2 ? 'empate de 2' : 'empate de 3+') + ')</span>' : '') + '<br><span class="mut sm">' + esc(one && SET_CRIT.has(x.k) ? 'Não se aplica em set único' : CRIT[x.k].desc) + '</span></span><button class="btn ghost icon sm" data-act="tbMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>' + ic('up') + '</button><button class="btn ghost icon sm" data-act="tbMove" data-i="' + i + '" data-d="1" aria-label="Descer"' + (i < c.tb.list.length - 1 ? '' : ' disabled') + '>' + ic('down') + '</button><button class="btn ghost icon sm" data-act="tbDel" data-i="' + i + '" aria-label="Remover">' + ic('x') + '</button></div>').join('') + '</div>';
+    const unused = Object.keys(CRIT).filter(k => !c.tb.list.some(x => x.k === k) && !(one && SET_CRIT.has(k)));
+    if (unused.length) h += '<label class="fld"><span>Adicionar critério</span><select id="c_tba" data-ch="tbAdd"><option value="">Escolha…</option>' + unused.map(k => '<option value="' + k + '">' + esc(CRIT[k].label) + '</option>').join('') + '</select></label>';
+  }
+  if (c.fmt === 'groups') {
+    const xl = c.tbg.preset === 'custom' ? c.tbg.list : crossList(c);
+    h += '<label class="fld"><span>Desempate entre grupos (classificação geral, melhores colocados e montagem da chave)</span><select id="c_tbg" data-ch="tbgPreset"><option value="auto"' + (c.tbg.preset !== 'custom' ? ' selected' : '') + '>Padrão CBV: pontos por jogo e os critérios do grupo, sem confronto direto</option><option value="custom"' + (c.tbg.preset === 'custom' ? ' selected' : '') + '>Personalizado (escolher os critérios)…</option></select></label>';
+    if (c.tbg.preset !== 'custom') h += '<ol class="tie-ol mut sm">' + xl.filter(x => !(x.k === 'seed' && !c.useRank)).map(x => '<li><b>' + esc(xdef(x.k).label) + '</b> — ' + esc(xdef(x.k).desc) + '</li>').join('') + '</ol>';
+    else {
+      h += '<div class="list">' + xl.map((x, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm">' + esc(xdef(x.k).label) + '<br><span class="mut sm">' + esc(one && SET_CRIT.has(x.k) ? 'Não se aplica em set único' : x.k === 'seed' && !c.useRank ? 'Só vale com o ranking ativado no Sorteio' : xdef(x.k).desc) + '</span></span><button class="btn ghost icon sm" data-act="tbgMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>' + ic('up') + '</button><button class="btn ghost icon sm" data-act="tbgMove" data-i="' + i + '" data-d="1" aria-label="Descer"' + (i < xl.length - 1 ? '' : ' disabled') + '>' + ic('down') + '</button><button class="btn ghost icon sm" data-act="tbgDel" data-i="' + i + '" aria-label="Remover">' + ic('x') + '</button></div>').join('') + '</div>';
+      const un = XKEYS.filter(k => !xl.some(x => x.k === k) && !(one && SET_CRIT.has(k)));
+      if (un.length) h += '<label class="fld"><span>Adicionar critério</span><select id="c_tbga" data-ch="tbgAdd"><option value="">Escolha…</option>' + un.map(k => '<option value="' + k + '">' + esc(xdef(k).label) + '</option>').join('') + '</select></label>';
+    }
+  }
+  return h;
+}
 function tabAjustes(t) {
   if (!canEdit()) return '';
   const c = t.cfg; const setup = t.stage === 'setup';
@@ -3565,26 +3598,7 @@ function tabAjustes(t) {
   if (c.fmt === 'de') { h += fmtControl(t, 'ko', 'Chave e repescagem'); h += fmtControl(t, 'fin', 'Grande final'); }
   h += '<p class="mut sm">Resultados já lançados guardam o formato da época. As mudanças valem para os próximos.</p></div>';
   if (c.fmt === 'groups' || c.fmt === 'rr') {
-    const sc = c.scoring; const scKeys = Object.keys(SCORING_PRESETS); const one = oneSet(c);
-    h += '<div class="card stack"><header>' + ic('table') + '<h3>Pontuação e desempate</h3></header>' + (one ? '<p class="mut sm">Jogos em set único: vitória vale sempre a mesma pontuação e critérios de sets não entram no desempate.</p>' : '') + '<label class="fld"><span>Pontuação na tabela</span><select id="c_scorep" data-ch="scorePreset">' + scKeys.map(k => '<option value="' + k + '"' + (sc.preset === k ? ' selected' : '') + '>' + esc(scoreLabel(k, one)) + '</option>').join('') + '<option value="custom"' + (sc.preset === 'custom' ? ' selected' : '') + '>Personalizada…</option></select></label>';
-    if (sc.preset === 'custom') h += '<div class="grid2" style="padding:12px;border-radius:14px;background:var(--sf2)">' + (one ? [['w20', 'Vitória', 'w21'], ['l02', 'Derrota', 'l12'], ['wo', 'Derrota por W.O.']] : [['w20', 'Vitória por 2×0', ''], ['w21', 'Vitória por 2×1', ''], ['l12', 'Derrota por 1×2', ''], ['l02', 'Derrota por 0×2', ''], ['wo', 'Derrota por W.O.', '']]).map(x => '<label class="fld"><span>' + x[1] + '</span><input id="c_sc_' + x[0] + '" type="number" inputmode="numeric" min="-9" max="99" value="' + sc[x[0]] + '" data-ch="scoreField" data-f="' + x[0] + '"' + (x[2] ? ' data-f2="' + x[2] + '"' : '') + '></label>').join('') + '</div>';
-    h += '<label class="fld"><span>' + (c.fmt === 'groups' ? 'Desempate dentro do grupo' : 'Critérios de desempate') + '</span><select id="c_tbp" data-ch="tbPreset">' + Object.keys(TB_PRESETS).map(k => '<option value="' + k + '"' + (c.tb.preset === k ? ' selected' : '') + '>' + esc(TB_PRESETS[k].label + (k === 'cbv' ? ' (padrão da confederação)' : '')) + '</option>').join('') + '<option value="custom"' + (c.tb.preset === 'custom' ? ' selected' : '') + '>Personalizado (escolher os critérios)…</option></select></label>';
-    if (c.tb.preset !== 'custom') h += '<ol class="tie-ol mut sm">' + effCrit(c).filter(x => !(x.k === 'seed' && !c.useRank)).map(x => '<li><b>' + esc(critLabel(x)) + '</b> — ' + esc(CRIT[x.k].desc) + '</li>').join('') + '</ol><p class="mut sm">Para escolher outros critérios ou mudar a ordem, use "Personalizado".</p>';
-    else {
-      h += '<div class="list">' + c.tb.list.map((x, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm">' + esc(CRIT[x.k].label) + (x.n ? ' <span class="mut sm">(' + (x.n === 2 ? 'empate de 2' : 'empate de 3+') + ')</span>' : '') + '<br><span class="mut sm">' + esc(one && SET_CRIT.has(x.k) ? 'Não se aplica em set único' : CRIT[x.k].desc) + '</span></span><button class="btn ghost icon sm" data-act="tbMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>' + ic('up') + '</button><button class="btn ghost icon sm" data-act="tbMove" data-i="' + i + '" data-d="1" aria-label="Descer"' + (i < c.tb.list.length - 1 ? '' : ' disabled') + '>' + ic('down') + '</button><button class="btn ghost icon sm" data-act="tbDel" data-i="' + i + '" aria-label="Remover">' + ic('x') + '</button></div>').join('') + '</div>';
-      const unused = Object.keys(CRIT).filter(k => !c.tb.list.some(x => x.k === k));
-      if (unused.length) h += '<label class="fld"><span>Adicionar critério</span><select id="c_tba" data-ch="tbAdd"><option value="">Escolha…</option>' + unused.map(k => '<option value="' + k + '">' + esc(CRIT[k].label) + '</option>').join('') + '</select></label>';
-    }
-    if (c.fmt === 'groups') {
-      const xl = c.tbg.preset === 'custom' ? c.tbg.list : crossList(c);
-      h += '<label class="fld"><span>Desempate entre grupos (classificação geral, melhores colocados e montagem da chave)</span><select id="c_tbg" data-ch="tbgPreset"><option value="auto"' + (c.tbg.preset !== 'custom' ? ' selected' : '') + '>Padrão CBV: pontos por jogo e os critérios do grupo, sem confronto direto</option><option value="custom"' + (c.tbg.preset === 'custom' ? ' selected' : '') + '>Personalizado (escolher os critérios)…</option></select></label>';
-      if (c.tbg.preset !== 'custom') h += '<ol class="tie-ol mut sm">' + xl.filter(x => !(x.k === 'seed' && !c.useRank)).map(x => '<li><b>' + esc(xdef(x.k).label) + '</b> — ' + esc(xdef(x.k).desc) + '</li>').join('') + '</ol>';
-      else {
-        h += '<div class="list">' + xl.map((x, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm">' + esc(xdef(x.k).label) + '<br><span class="mut sm">' + esc(one && SET_CRIT.has(x.k) ? 'Não se aplica em set único' : x.k === 'seed' && !c.useRank ? 'Só vale com o ranking ativado no Sorteio' : xdef(x.k).desc) + '</span></span><button class="btn ghost icon sm" data-act="tbgMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>' + ic('up') + '</button><button class="btn ghost icon sm" data-act="tbgMove" data-i="' + i + '" data-d="1" aria-label="Descer"' + (i < xl.length - 1 ? '' : ' disabled') + '>' + ic('down') + '</button><button class="btn ghost icon sm" data-act="tbgDel" data-i="' + i + '" aria-label="Remover">' + ic('x') + '</button></div>').join('') + '</div>';
-        const un = XKEYS.filter(k => !xl.some(x => x.k === k));
-        if (un.length) h += '<label class="fld"><span>Adicionar critério</span><select id="c_tbga" data-ch="tbgAdd"><option value="">Escolha…</option>' + un.map(k => '<option value="' + k + '">' + esc(xdef(k).label) + '</option>').join('') + '</select></label>';
-      }
-    }
+    h += '<div class="card stack"><header>' + ic('table') + '<h3>Pontuação e desempate</h3></header>' + rulesEditorHTML(c);
     h += tog('woAvg', c.woAvg, 'Placares de W.O. e abandono entram nos averages') + tog('retLoss', c.retLoss, 'Abandono por contusão conta como derrota (recebe o ponto de derrota)');
     if (!t.sample) h += '<div class="row"><button class="btn ghost sm" data-act="tieDemo">' + ic('play') + 'Ver simulação de desempate</button></div>';
     h += '</div>';
@@ -4747,17 +4761,14 @@ SUB.create = f => {
   t.cfg.fmt = String(fd.get('fmt') || 'groups');
   const pf = FMT_PRESETS.find(x => x.k === fd.get('mfmt')) || FMT_PRESETS[0]; t.cfg.match = normFmt(pf.f); t.cfg.ko = normFmt(pf.f); t.cfg.semi = normFmt(pf.f);
   const ff = FMT_PRESETS.find(x => x.k === fd.get('ffmt')); t.cfg.fin = normFmt((ff || pf).f);
-  const sk = String(fd.get('score') || 'cbv'); t.cfg.scoring = Object.assign({ preset: sk }, pickScore(SCORING_PRESETS[sk] || SCORING_PRESETS.cbv));
-  const tk = String(fd.get('tb') || 'cbv'); t.cfg.tb = { preset: tk };
+  const nf = nfInit(); t.cfg.scoring = clone(nf.scoring); t.cfg.tb = clone(nf.tb); t.cfg.tbg = clone(nf.tbg);
   t.cfg.multi = fd.get('multi') === '1'; t.cfg.every = Number(fd.get('every')) || 7; t.cfg.per = Number(fd.get('per')) || 1;
   t.cfg = normCfg(t.cfg);
   if (SITE && S.me && S.me.role !== 'owner') t.eds = [S.me.uid];
-  t.pub = pubOn; persist(t, 'Campeonato criado', true); UI.tab = 'duplas'; go(t.id);
+  t.pub = pubOn; UI.nf = null; UI.nfm = null; persist(t, 'Campeonato criado', true); UI.tab = 'duplas'; go(t.id);
 };
 CH.newMfmt = el => {
-  const fp = FMT_PRESETS.find(x => x.k === el.value); const one = !!fp && normFmt(fp.f).sets === 1; const form = el.form; if (!form) return;
-  const sc = form.querySelector('select[name="score"]'); if (sc) Array.from(sc.options).forEach(o => { if (SCORING_PRESETS[o.value]) o.textContent = scoreLabel(o.value, one); });
-  const hint = form.querySelector('#nf_one'); if (hint) hint.hidden = !one;
+  const fp = FMT_PRESETS.find(x => x.k === el.value); if (!fp) return; const c = nfInit(); c.match = normFmt(fp.f); UI.nf = normCfg(c); UI.nfm = fp.k; nfRulesDraw();
 };
 CH.newMulti = el => {
   CH.optRadio(el); const form = el.form; if (!form) return; const on = el.value === '1' && el.checked;
@@ -4834,7 +4845,10 @@ CH.calH = el => {
   const t = curT(); if (!t || !canEdit()) return; const k = el.dataset.k; if (!/^[RK]\d{1,3}$/.test(k)) return;
   const cur = t.cal[k] || { d: '', h: '' }; t.cal[k] = { d: cur.d || '', h: parseHM(el.value) === null ? '' : el.value }; t.cal = normCal(t.cal); persist(t, 'Horário da rodada'); render();
 };
-CH.optRadio = el => { $$('.opt', el.form).forEach(o => o.classList.toggle('on', o.contains(el))); };
+CH.optRadio = el => {
+  $$('.opt', el.form).forEach(o => { if (o.querySelector('input[name="' + el.name + '"]')) o.classList.toggle('on', o.contains(el)); });
+  if (el.name === 'fmt' && el.form && el.form.querySelector('#nf_rules')) { const c = nfInit(); c.fmt = el.value; UI.nf = normCfg(c); const a = el.form.querySelector('#nf_tab'); if (a) a.hidden = el.value === 'king'; nfRulesDraw(); }
+};
 SUB.addTeam = f => {
   const t = curT(); if (!t || t.stage !== 'setup') return;
   if (t.teams.length >= MAX_TEAMS) { toast('Máximo de ' + MAX_TEAMS + ' duplas.', 'err'); return; }
@@ -5018,19 +5032,25 @@ CH.info = el => {
 };
 CH.fmtPreset = el => { const t = curT(); const ph = el.dataset.phase; if (el.value === 'custom') { UI.fmtCustom[ph] = true; render(); return; } UI.fmtCustom[ph] = false; const pf = FMT_PRESETS.find(x => x.k === el.value); if (!pf) return; t.cfg[ph] = normFmt(pf.f); persist(t, 'Formato das partidas'); render(); };
 CH.fmtField = el => { const t = curT(); const ph = el.dataset.phase; const f = Object.assign({}, t.cfg[ph]); const k = el.dataset.f; f[k] = el.type === 'checkbox' ? el.checked : parseInt(el.value, 10); t.cfg[ph] = normFmt(f); UI.fmtCustom[ph] = true; persist(t, 'Formato das partidas'); render(); };
-CH.scorePreset = el => { const t = curT(); t.cfg.scoring = el.value === 'custom' ? Object.assign({}, t.cfg.scoring, { preset: 'custom' }) : Object.assign({ preset: el.value }, pickScore(SCORING_PRESETS[el.value])); t.cfg = normCfg(t.cfg); persist(t, 'Pontuação'); render(); };
-CH.scoreField = el => { const t = curT(); const sc = Object.assign({}, t.cfg.scoring, { preset: 'custom' }); sc[el.dataset.f] = parseInt(el.value, 10) || 0; if (el.dataset.f2) sc[el.dataset.f2] = sc[el.dataset.f]; t.cfg.scoring = sc; t.cfg = normCfg(t.cfg); persist(t, 'Pontuação'); render(); };
-CH.tbPreset = el => { const t = curT(); t.cfg.tb = el.value === 'custom' ? { preset: 'custom', list: clone(t.cfg.tb.list) } : { preset: el.value }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
-ACT.tbMove = el => { const t = curT(); const L = t.cfg.tb.list.slice(); const i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= L.length) return; const a = L[i]; L[i] = L[j]; L[j] = a; t.cfg.tb = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
-ACT.tbDel = el => { const t = curT(); const L = t.cfg.tb.list.slice(); if (L.length <= 1) { toast('Deixe pelo menos um critério.', 'err'); return; } L.splice(+el.dataset.i, 1); t.cfg.tb = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
+/* Onde as regras estão sendo editadas: no campeonato aberto (Ajustes) ou no formulário de novo campeonato */
+function cfgTarget(el) {
+  if (el && el.closest && el.closest('#nf_rules')) { const x = { t: { cfg: nfInit() } }; x.save = () => { UI.nf = normCfg(x.t.cfg); nfRulesDraw(); }; return x; }
+  const t = curT(); if (!t || !canEdit()) return null;
+  return { t, save: label => { t.cfg = normCfg(t.cfg); persist(t, label); render(); } };
+}
+CH.scorePreset = el => { const x = cfgTarget(el); if (!x) return; const c = x.t.cfg; c.scoring = el.value === 'custom' ? Object.assign({}, c.scoring, { preset: 'custom' }) : Object.assign({ preset: el.value }, pickScore(SCORING_PRESETS[el.value])); x.save('Pontuação'); };
+CH.scoreField = el => { const x = cfgTarget(el); if (!x) return; const c = x.t.cfg; const sc = Object.assign({}, c.scoring, { preset: 'custom' }); sc[el.dataset.f] = parseInt(el.value, 10) || 0; if (el.dataset.f2) sc[el.dataset.f2] = sc[el.dataset.f]; c.scoring = sc; x.save('Pontuação'); };
+CH.tbPreset = el => { const x = cfgTarget(el); if (!x) return; const c = x.t.cfg; c.tb = el.value === 'custom' ? { preset: 'custom', list: clone(oneSet(c) ? c.tb.list.filter(y => !SET_CRIT.has(y.k)) : c.tb.list) } : { preset: el.value }; x.save('Desempate'); };
+ACT.tbMove = el => { const x = cfgTarget(el); if (!x) return; const c = x.t.cfg; const L = c.tb.list.slice(); const i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= L.length) return; const a = L[i]; L[i] = L[j]; L[j] = a; c.tb = { preset: 'custom', list: L }; x.save('Desempate'); };
+ACT.tbDel = el => { const x = cfgTarget(el); if (!x) return; const c = x.t.cfg; const L = c.tb.list.slice(); if (L.length <= 1) { toast('Deixe pelo menos um critério.', 'err'); return; } L.splice(+el.dataset.i, 1); c.tb = { preset: 'custom', list: L }; x.save('Desempate'); };
 function addBeforeDraw(L, k) { const i = L.findIndex(x => x.k === 'rnd'); if (i < 0) L.push({ k }); else L.splice(i, 0, { k }); return L; }
-CH.tbAdd = el => { if (!el.value) return; const t = curT(); const L = addBeforeDraw(t.cfg.tb.list.slice(), el.value); t.cfg.tb = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate'); render(); };
-function tbgList(t) { return t.cfg.tbg.preset === 'custom' ? t.cfg.tbg.list.slice() : crossList(t.cfg).map(x => ({ k: x.k })); }
-function tbgSave(t, L) { t.cfg.tbg = { preset: 'custom', list: L }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate entre grupos'); render(); }
-CH.tbgPreset = el => { const t = curT(); if (!t || !canEdit()) return; if (el.value === 'custom') tbgSave(t, tbgList(t)); else { t.cfg.tbg = { preset: 'auto' }; t.cfg = normCfg(t.cfg); persist(t, 'Desempate entre grupos'); render(); } };
-ACT.tbgMove = el => { const t = curT(); if (!t || !canEdit()) return; const L = tbgList(t); const i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= L.length) return; const a = L[i]; L[i] = L[j]; L[j] = a; tbgSave(t, L); };
-ACT.tbgDel = el => { const t = curT(); if (!t || !canEdit()) return; const L = tbgList(t); if (L.length <= 1) { toast('Deixe pelo menos um critério.', 'err'); return; } L.splice(+el.dataset.i, 1); tbgSave(t, L); };
-CH.tbgAdd = el => { if (!el.value) return; const t = curT(); if (!t || !canEdit()) return; tbgSave(t, addBeforeDraw(tbgList(t), el.value)); };
+CH.tbAdd = el => { if (!el.value) return; const x = cfgTarget(el); if (!x) return; const c = x.t.cfg; c.tb = { preset: 'custom', list: addBeforeDraw(c.tb.list.slice(), el.value) }; x.save('Desempate'); };
+function tbgList(t) { return t.cfg.tbg.preset === 'custom' ? t.cfg.tbg.list.slice() : crossList(t.cfg).map(x => ({ k: x.k })).filter(x => !(oneSet(t.cfg) && SET_CRIT.has(x.k))); }
+function tbgSave(x, L) { x.t.cfg.tbg = { preset: 'custom', list: L }; x.save('Desempate entre grupos'); }
+CH.tbgPreset = el => { const x = cfgTarget(el); if (!x) return; if (el.value === 'custom') tbgSave(x, tbgList(x.t)); else { x.t.cfg.tbg = { preset: 'auto' }; x.save('Desempate entre grupos'); } };
+ACT.tbgMove = el => { const x = cfgTarget(el); if (!x) return; const L = tbgList(x.t); const i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= L.length) return; const a = L[i]; L[i] = L[j]; L[j] = a; tbgSave(x, L); };
+ACT.tbgDel = el => { const x = cfgTarget(el); if (!x) return; const L = tbgList(x.t); if (L.length <= 1) { toast('Deixe pelo menos um critério.', 'err'); return; } L.splice(+el.dataset.i, 1); tbgSave(x, L); };
+CH.tbgAdd = el => { if (!el.value) return; const x = cfgTarget(el); if (!x) return; tbgSave(x, addBeforeDraw(tbgList(x.t), el.value)); };
 CH.cab = el => {
   const t = curT(); if (!t || !canEdit()) return;
   if (t.stage !== 'setup') { toast('As cabeças de chave valem para o sorteio. Para mudar, refaça o sorteio.', 'err'); render(); return; }
