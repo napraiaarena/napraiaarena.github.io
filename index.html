@@ -207,6 +207,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box
 .bn .bi{display:grid;place-items:center;width:54px;height:30px;border-radius:99px;transition:background .15s}
 .bn .bi .ic{width:20px;height:20px}
 .bn .on{color:var(--pri)}.bn .on .bi{background:var(--priw)}
+.bn a,.bn button{min-width:0}.bn .bi{max-width:100%}.bn .bl{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px}
+.tnote a,.srcs a{display:inline-block;padding:8px 0}
+.ok-t{color:#0B7A72}
 .tabc{padding-top:18px;padding-bottom:110px}
 .tab-h{display:flex;align-items:center;gap:10px;margin-bottom:14px;min-height:40px;flex-wrap:wrap}
 .tab-h h2{font-size:20px}
@@ -1062,7 +1065,7 @@ function planInfo(t) {
     }
     if (c.g.q > minS) { out.ok = false; out.msg = 'Classificam ' + c.g.q + ' por grupo, mas há grupo com só ' + minS + ' duplas'; return out; }
     const extraAvail = out.groups.filter(x => x > c.g.q).length;
-    if (c.g.x > extraAvail) { out.ok = false; out.msg = 'Não há ' + c.g.x + ' grupos com ' + (c.g.q + 1) + 'º colocado'; return out; }
+    if (c.g.x > extraAvail) { out.ok = false; out.msg = extraAvail ? 'Só ' + extraAvail + (extraAvail === 1 ? ' grupo tem ' : ' grupos têm ') + (c.g.q + 1) + 'º colocado. Escolha até ' + extraAvail + ' melhores ' + (c.g.q + 1) + 'º colocados.' : 'Nenhum grupo tem ' + (c.g.q + 1) + 'º colocado. Em "melhores ' + (c.g.q + 1) + 'º colocados", escolha Nenhum.'; return out; }
     if (c.g.x >= G && G > 0 && c.g.x > 0) { out.ok = false; out.msg = 'Os melhores ' + (c.g.q + 1) + 'º devem ser menos que o número de grupos'; return out; }
     out.K = G * c.g.q + c.g.x; if (out.K < 2) { out.ok = false; out.msg = 'Classifique pelo menos 2 duplas para o mata-mata'; return out; }
     out.P = nextPow2(out.K); out.round = roundName(out.P); out.byes = out.P - out.K;
@@ -2008,16 +2011,16 @@ function courtSVG() {
     '<rect x="176" y="35" width="8" height="12" fill="#C4361F"/><rect x="176" y="173" width="8" height="12" fill="#C4361F"/><circle cx="180" cy="22" r="5" fill="#1B1030"/><circle cx="180" cy="198" r="5" fill="#1B1030"/>' +
     '<ellipse cx="258" cy="140" rx="19" ry="6" fill="#000" opacity=".16"/><g transform="translate(236 82) scale(1.05)"><circle cx="20" cy="20" r="17" fill="#2BD4C7"/><path d="M20 3a17 17 0 0 1 14.7 25.5C28 23 22 21 20 20s-2-9 0-17z" fill="#6A1FB0"/><path d="M5.3 28.5A17 17 0 0 1 20 3c-3 6-3.5 12 0 17s-8 6-14.7 8.5z" fill="#fff"/><circle cx="20" cy="20" r="17" fill="none" stroke="#1B1030" stroke-width="2"/><path d="M20 20c3 2 9 4 14.7 8.5M20 20c-2-5-2-11 0-17M20 20c-5 2-10 4-14.7 8.5" fill="none" stroke="#1B1030" stroke-width="2"/></g></svg>';
 }
-const AVC = ['#6A1FB0', '#0F9E94', '#C026D3', '#EA580C', '#4338CA', '#0E7490', '#B45309', '#475569'];
+const AVC = ['#6A1FB0', '#0B7A72', '#A21CAF', '#C2410C', '#4338CA', '#0E7490', '#A0460A', '#475569'];
 function initials(x) {
   if (!x) return '?';
   if (x.nm) { const w = x.nm.trim().split(/\s+/); return ((w[0] || '?')[0] + ((w[1] || '')[0] || '')).toUpperCase(); }
   return (((x.p1 || '?')[0]) + ((x.p2 || '')[0] || '')).toUpperCase();
 }
 function av(t, id, tm) {
-  if (!id || id === BYE) return '<span class="av" style="--c:var(--line)">–</span>';
+  if (!id || id === BYE) return '<span class="av" aria-hidden="true" style="--c:var(--line);color:var(--mut)">–</span>';
   const x = (tm || teamMap(t)).get(id);
-  return '<span class="av" style="--c:' + AVC[hashStr(id) % AVC.length] + '">' + esc(initials(x)) + '</span>';
+  return '<span class="av" aria-hidden="true" style="--c:' + AVC[hashStr(id) % AVC.length] + '">' + esc(initials(x)) + '</span>';
 }
 const tn = (t, id, tm) => esc(teamName(t, id, tm));
 function note(kind, html) { return '<div class="note ' + (kind === 'warn' ? 'warn' : '') + '">' + ic(kind === 'warn' ? 'alert' : 'info') + '<div>' + html + '</div></div>'; }
@@ -2098,7 +2101,7 @@ function backup(t, label, force) {
   t.bkAt = now; t.bkn = (t.bkn || 0) + 1;
   const snap = { tid: t.id, name: t.name, at: now, label: label || 'Cópia automática', data: plain(t) };
   localBk(snap);
-  if (S.mode === 'owner') { const id = t.id + '-' + (t.bkn % BK_SLOTS); queueWrite('b:' + id, () => S.db.doc('bk/' + id).set(snap), 1500); }
+  if (S.mode === 'owner') { const id = t.id + '-' + (t.bkn % BK_SLOTS); queueWrite('b:' + id, () => S.db.doc('bk/' + id).set(snap).catch(() => { /* cópia na nuvem é opcional; a cópia local já foi feita */ }), 1500); }
 }
 function persist(t, label, force) {
   if (SITE && S.me && S.me.role !== 'owner' && !S.ts[t.id]) t.eds = Array.from(new Set((t.eds || []).concat(S.me.uid)));
@@ -2250,6 +2253,7 @@ function fbEnc(o) {
   if (o && Array.isArray(o.eds)) d.eds = o.eds.slice();
   if (o && typeof o.rev === 'number') d.rev = o.rev;
   if (o && typeof o.at === 'number') d.at = o.at;
+  if (o && typeof o.tid === 'string') d.tid = o.tid;
   return d;
 }
 function fbDec(d) { if (!d) return null; if (typeof d.j === 'string') { try { return JSON.parse(d.j); } catch (e) { return null; } } return d; }
@@ -2622,8 +2626,8 @@ function viewT(t) {
   h += '<nav class="tabs" aria-label="Seções do campeonato"><div class="wrap" data-keep="tabs">' + tabs.map(x => '<a href="#' + esc(t.id) + '" data-act="tab" data-k="' + x.k + '" class="' + (x.k === UI.tab ? 'on' : '') + '"' + (x.k === UI.tab ? ' aria-current="page"' : '') + '>' + ic(x.i) + x.l + '</a>').join('') + '</div></nav>';
   const hid = canEdit() && visHidden(t, UI.tab) ? note('warn', '<b>Escondido do público.</b> Quem abre o link não vê esta parte. <button type="button" class="link" data-act="visGo">Mudar</button>') + '<div style="height:14px"></div>' : '';
   h += '<div class="wrap tabc" id="tabc">' + (S.note ? note('info', esc(S.note)) + '<div style="height:14px"></div>' : '') + hid + TABV[UI.tab](t, R) + '</div>';
-  h += '<nav class="bn" aria-label="Seções do campeonato">' + main.map(x => '<a href="#' + esc(t.id) + '" data-act="tab" data-k="' + x.k + '" class="' + (x.k === UI.tab ? 'on' : '') + '"' + (x.k === UI.tab ? ' aria-current="page"' : '') + '><span class="bi">' + ic(x.i) + '</span>' + x.l + '</a>').join('') +
-    '<button type="button" data-act="more" class="' + (inMore ? 'on' : '') + '" aria-label="Mais seções e opções"><span class="bi">' + ic('dots') + '</span>' + (inMore ? esc((tabs.find(x => x.k === UI.tab) || {}).l || 'Mais') : 'Mais') + '</button></nav>';
+  h += '<nav class="bn" aria-label="Seções do campeonato">' + main.map(x => '<a href="#' + esc(t.id) + '" data-act="tab" data-k="' + x.k + '" class="' + (x.k === UI.tab ? 'on' : '') + '"' + (x.k === UI.tab ? ' aria-current="page"' : '') + '><span class="bi">' + ic(x.i) + '</span><span class="bl">' + x.l + '</span></a>').join('') +
+    '<button type="button" data-act="more" class="' + (inMore ? 'on' : '') + '" aria-label="Mais seções e opções"><span class="bi">' + ic('dots') + '</span><span class="bl">' + (inMore ? esc((tabs.find(x => x.k === UI.tab) || {}).l || 'Mais') : 'Mais') + '</span></button></nav>';
   return h;
 }
 
@@ -2954,7 +2958,7 @@ function tabClass(t, R) {
     h += '<div class="legend">' + (q.geral ? '<span><i></i>Avançam pela classificação geral (' + q.K + ')</span>' : '<span><i></i>Classificadas (' + t.cfg.g.q + ' por grupo)</span>' + (t.cfg.g.x ? '<span><i class="x"></i>Entre os ' + t.cfg.g.x + ' melhores ' + (t.cfg.g.q + 1) + 'º colocados</span>' : '')) + '</div>';
     if (!q.geral && t.cfg.g.x) {
       const all = q.extra.concat(q.extraOut);
-      h += '<div class="sec card"><header><h3>Disputa pelos melhores ' + (t.cfg.g.q + 1) + 'º colocados</h3></header><div class="list">' + all.map((e, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span>' + av(t, e.id, tm) + '<span class="nm">' + tn(t, e.id, tm) + ' <span class="mut sm">(' + e.pos + 'º do grupo ' + esc(e.g) + ')</span></span><span class="num b">' + e.s.pts + ' pts</span>' + (i < t.cfg.g.x ? '<span class="chip sun">Classifica</span>' : '') + '</div>').join('') + '</div><p class="tnote">Comparação entre grupos: ' + esc(crossText(t.cfg)) + '.</p></div>';
+      h += '<div class="sec card"><header><h3>Disputa pelos melhores ' + (t.cfg.g.q + 1) + 'º colocados</h3></header><div class="list">' + all.map((e, i) => '<div class="li"><span class="seed' + (i < t.cfg.g.x ? ' in' : '') + '">' + (i + 1) + '</span>' + av(t, e.id, tm) + '<span class="nm">' + tn(t, e.id, tm) + '<br><span class="mut sm">' + e.pos + 'º do grupo ' + esc(e.g) + (i < t.cfg.g.x ? ' · <b class="ok-t">classifica</b>' : '') + '</span></span><span class="num b">' + e.s.pts + ' pts</span></div>').join('') + '</div><p class="tnote">Comparação entre grupos: ' + esc(crossText(t.cfg)) + '.</p></div>';
     }
   }
   h += '<div class="sec card stack"><header>' + ic('info') + '<h3>Como funciona o desempate</h3></header><div>' + tieExplain(t) + '</div><p class="mut sm">' + (oneSet(t.cfg) ? 'Saldo = pontos feitos − sofridos. ' : 'SA = sets average (sets vencidos ÷ perdidos). ') + 'PA = pontos average (pontos feitos ÷ sofridos).</p>' + (canEdit() ? '<div class="row"><button class="btn soft sm" data-act="tab" data-k="ajustes">' + ic('edit') + 'Mudar critérios</button>' + (t.sample ? '' : '<button class="btn ghost sm" data-act="tieDemo">' + ic('play') + 'Ver simulação de desempate</button>') + '</div>' : '') + '</div>';
@@ -3009,7 +3013,7 @@ function tabChave(t, R) {
       h += tabHead('Chave');
       const left = t.matches.filter(m => m.ph === 'G' && R.state(m) !== 'done').length;
       const pl = planInfo(t);
-      if (canEdit()) { const gs = t.groups.map(g => g.ids.length); h += '<div class="card stack"><header>' + ic('users') + '<h3>Quem avança para o mata-mata</h3></header><p class="mut sm">Dá para mudar até o mata-mata ser gerado.</p><div class="grid2">' + qualFields(t, t.groups.length, gs.length ? Math.min.apply(null, gs) : 1, false) + '</div>' + qualNote(t) + '</div>'; }
+      if (canEdit()) h += '<div class="card stack"><header>' + ic('users') + '<h3>Quem avança para o mata-mata</h3></header><div class="grid2">' + qualFields(t, t.groups.map(g => g.ids.length), false) + '</div>' + qualNote(t) + '</div>';
       if (canEdit() && done) h += '<div class="card stack"><header>' + ic('bracket') + '<h3>Fase de grupos encerrada</h3></header><p>As ' + pl.K + ' duplas classificadas vão para ' + esc(roundName(pl.P).toLowerCase()) + '. ' + (t.cfg.g.geral ? 'A chave segue a classificação geral (1º × 4º, 2º × 3º…), evitando duplas do mesmo grupo na 1ª rodada quando possível.' : 'Duplas do mesmo grupo ficam em lados opostos sempre que possível.') + '</p>' +
         (t.cfg.g.geral ? '' : '<label class="fld"><span>Posição na chave</span><select id="c_g_ko2" data-ch="cfg" data-path="g.ko"><option value="draw"' + (t.cfg.g.ko === 'draw' ? ' selected' : '') + '>Sorteio dentro de cada colocação (como a FIVB)</option><option value="index"' + (t.cfg.g.ko === 'index' ? ' selected' : '') + '>Índice técnico: melhores campanhas enfrentam as piores</option></select></label>') + tog('g.third', t.cfg.g.third, 'Disputa de 3º lugar') + '<button class="btn sun big" data-act="genKO">' + ic('shuffle') + 'Gerar mata-mata</button></div><div style="height:14px"></div>';
       else h += note('info', done ? 'A fase de grupos terminou. O organizador vai gerar o mata-mata.' : 'Faltam ' + left + ' jogo(s) da fase de grupos. Abaixo, uma prévia da chave se a fase terminasse agora.') + '<div style="height:14px"></div>';
@@ -3021,7 +3025,11 @@ function tabChave(t, R) {
     if (koSig(t, R) !== (t.ko && t.ko.sig)) h += note('warn', 'A classificação dos grupos mudou depois que o mata-mata foi gerado.' + (canEdit() ? ' <button class="btn soft sm" data-act="redoKO" style="margin-top:8px">Refazer mata-mata</button>' : '')) + '<div style="height:14px"></div>';
   } else h += tabHead('Chave', wa);
   h += '<div class="card">' + koSections(t, R, {}) + '</div>';
-  if (canEdit() && t.cfg.fmt === 'groups') h += '<div class="row" style="margin-top:14px"><button class="btn ghost" data-act="redoKO">' + ic('refresh') + 'Refazer mata-mata</button></div>';
+  if (canEdit() && t.cfg.fmt === 'groups') {
+    const kr = t.matches.filter(m => m.ph === 'K' && m.res).length;
+    h += '<details class="rule" style="margin-top:14px"><summary>' + ic('users') + ' Mudar quem avança para o mata-mata</summary><div class="rule-b stack"><p class="mut sm">' + (kr ? 'Mudar aqui apaga os ' + kr + ' resultado(s) do mata-mata e monta a chave de novo.' : 'Ao mudar, a chave é montada de novo na hora.') + '</p><div class="grid2">' + qualFields(t, t.groups.map(g => g.ids.length), false) + '</div>' + qualNote(t) + '</div></details>';
+    h += '<div class="row" style="margin-top:14px"><button class="btn ghost" data-act="redoKO">' + ic('refresh') + 'Refazer mata-mata</button></div>';
+  }
   return h;
 }
 
@@ -3057,14 +3065,14 @@ function tabDuplas(t, R) {
 function sel(path, opts, cur, type) { return '<select id="c_' + path.replace(/\./g, '_') + '" data-ch="cfg" data-path="' + path + '"' + (type ? ' data-type="' + type + '"' : '') + '>' + opts.map(o => '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + (o[2] ? ' disabled' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>'; }
 function tog(path, on, label) { return '<label class="sw"><input id="c_' + path.replace(/\./g, '_') + '" type="checkbox" data-ch="cfg" data-path="' + path + '" data-type="bool"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>'; }
 /* Quem avança para o mata-mata: por grupo (com melhores Nº colocados) ou pela classificação geral */
-function qualFields(t, G, minS, withKo) {
-  const c = t.cfg; const N = t.teams.length; const K = c.g.geral ? c.g.k : G * c.g.q + c.g.x;
+function qualFields(t, sizes, withKo) {
+  const c = t.cfg; const N = t.teams.length; const G = sizes.length; const minS = Math.max(1, Math.min.apply(null, sizes.length ? sizes : [1])); const avail = sizes.filter(n => n > c.g.q).length; const K = c.g.geral ? c.g.k : G * c.g.q + c.g.x;
   const into = k => { const P = nextPow2(k); const by = P - k; return roundName(P).toLowerCase() + (by ? ', ' + by + ' direto para ' + (P === 4 ? 'a final' : P === 8 ? 'a semifinal' : P === 16 ? 'as quartas' : 'a fase seguinte') : ''); };
   let h = '<label class="fld"><span>Quem avança para o mata-mata</span>' + sel('g.geral', [[0, 'As melhores de cada grupo'], [1, 'As melhores na classificação geral (todos os grupos juntos)']], c.g.geral ? 1 : 0, 'int') + '</label>';
   if (c.g.geral) h += '<label class="fld"><span>Quantas avançam no total</span>' + sel('g.k', Array.from({ length: Math.max(1, Math.min(32, N) - 1) }, (_, i) => { const k = i + 2; return [k, k + ' duplas (' + into(k) + ')']; }), c.g.k, 'int') + '</label>';
   else {
     h += '<label class="fld"><span>Classificam por grupo</span>' + sel('g.q', Array.from({ length: Math.max(1, Math.min(8, minS)) }, (_, i) => [i + 1, (i + 1) + ' primeira' + (i ? 's' : '') + ' de cada grupo']), c.g.q, 'int') + '</label>';
-    h += '<label class="fld"><span>Mais os melhores ' + (c.g.q + 1) + 'º colocados (quantos?)</span>' + sel('g.x', Array.from({ length: Math.max(1, G) }, (_, i) => [i, i === 0 ? 'Nenhum' : i + ' (total ' + (G * c.g.q + i) + ' no mata-mata)']), c.g.x, 'int') + '</label>';
+    h += '<label class="fld"><span>Mais os melhores ' + (c.g.q + 1) + 'º colocados (quantos?)</span>' + sel('g.x', Array.from({ length: Math.max(avail, c.g.x) + 1 }, (_, i) => [i, i === 0 ? 'Nenhum' : i + ' (total ' + (G * c.g.q + i) + ' no mata-mata)']), c.g.x, 'int') + '</label>';
     if (withKo) h += '<label class="fld"><span>Posição no mata-mata</span>' + sel('g.ko', [['draw', 'Sorteio dentro de cada colocação'], ['index', 'Índice técnico (melhor x pior)']], c.g.ko) + '</label>';
   }
   void K; return h;
@@ -3085,7 +3093,7 @@ function drawConfig(t) {
   if (c.fmt === 'groups') {
     const maxG = Math.max(1, Math.floor(N / 2)); const G = Math.min(c.g.n, maxG); const sizes = groupPlan(N, G); const minS = Math.max(1, Math.min.apply(null, sizes.length ? sizes : [1]));
     h += '<div class="grid2"><label class="fld"><span>Número de grupos</span>' + sel('g.n', Array.from({ length: Math.min(16, maxG) }, (_, i) => [i + 1, (i + 1) + ' grupo' + (i ? 's' : '') + ' (' + Array.from(new Set(groupPlan(N, i + 1))).sort((a, b) => b - a).join(' ou ') + ' duplas)']), c.g.n, 'int') + '</label>' +
-      qualFields(t, G, minS, true) + '</div>' + qualNote(t) + tog('g.third', c.g.third, 'Disputa de 3º lugar');
+      qualFields(t, sizes, true) + '</div>' + qualNote(t) + tog('g.third', c.g.third, 'Disputa de 3º lugar');
   } else if (c.fmt === 'rr') {
     h += '<label class="fld"><span>Turnos</span>' + sel('rr.legs', [[1, 'Turno único (cada dupla enfrenta as outras uma vez)'], [2, 'Turno e returno (duas vezes)']], c.rr.legs, 'int') + '</label>' + tog('rr.shuffle', c.rr.shuffle, 'Sortear a ordem dos confrontos');
   } else if (c.fmt === 'se') {
@@ -3268,7 +3276,7 @@ function tabRegras(t) {
   h += '<div class="sec card"><header>' + ic('table') + '<h3>Formato e pontuação</h3><span class="sp"></span><span class="chip">Automático</span></header><dl class="kv kv-x">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + (x[2] ? '<span class="kx">' + esc(x[2]) + '</span>' : '') + '</dd>').join('') + '</dl>' + (t.notes ? '<div class="note" style="margin-top:14px;white-space:pre-wrap">' + ic('info') + '<div>' + esc(t.notes) + '</div></div>' : '') + '<p class="tnote">Gerado a partir dos ajustes do campeonato.' + (own ? ' Para mudar, use a aba Ajustes.' : '') + '</p></div>';
   if (t.rules.official) {
     h += '<div class="sec">' + secH('Regras oficiais do vôlei de praia', 'ball', own ? '<button type="button" class="link" data-act="rulesOfficial">Ocultar</button>' : '') + '<p class="mut" style="margin-bottom:12px">Resumo das Regras Oficiais de Vôlei de Praia 2025–2028 da FIVB, adotadas pela CBV, já ajustado ao formato deste campeonato. ' + (has ? 'Onde as regras do campeonato forem diferentes, valem as do campeonato.' : 'Valem para o que o campeonato não definir de outro jeito.') + '</p><div class="stack" style="gap:10px">' +
-      officialRules(t).map(r => '<details class="rule"><summary>' + esc(r[0]) + '</summary><div class="rule-b"><ul>' + r[1].map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></details>').join('') + '</div><p class="sm mut" style="margin-top:14px">Fontes: <a href="https://www.fivb.com/beach-volleyball/the-game/official-rules-of-the-games/" target="_blank" rel="noopener noreferrer">FIVB · regras oficiais</a> · <a href="https://assets.soudovolei.com.br/Regulamento_CBVP_2026_000d0175d9.pdf" target="_blank" rel="noopener noreferrer">CBV · regulamento do Circuito Brasileiro 2026</a></p></div>';
+      officialRules(t).map(r => '<details class="rule"><summary>' + esc(r[0]) + '</summary><div class="rule-b"><ul>' + r[1].map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></details>').join('') + '</div><p class="sm mut srcs" style="margin-top:14px">Fontes: <a href="https://www.fivb.com/beach-volleyball/the-game/official-rules-of-the-games/" target="_blank" rel="noopener noreferrer">FIVB · regras oficiais</a> · <a href="https://assets.soudovolei.com.br/Regulamento_CBVP_2026_000d0175d9.pdf" target="_blank" rel="noopener noreferrer">CBV · regulamento do Circuito Brasileiro 2026</a></p></div>';
   } else if (own) h += '<p class="mut sm" style="margin-top:18px">O resumo das regras oficiais da FIVB/CBV está oculto para quem acompanha. <button type="button" class="link" data-act="rulesOfficial">Mostrar</button></p>';
   return h;
 }
@@ -4723,20 +4731,30 @@ ACT.sponsDel = async () => { const p = UI.modal.props; const t = S.ts[p.tid]; if
 ACT.news = () => { const t = curT(); if (t) openModal('news', { tid: t.id }); };
 ACT.newsSave = () => { const t = S.ts[UI.modal.props.tid]; const text = $('#nwt').value.trim().slice(0, 600); if (!text) { toast('Escreva o aviso.', 'err'); return; } t.news = [{ id: newId('n'), at: Date.now(), text }].concat(t.news || []).slice(0, 50); persist(t, 'Aviso'); closeModal(); toast('Aviso publicado', 'ok'); render(); };
 ACT.newsDel = async el => { const t = curT(); if (!t) return; if (!(await ask('Apagar aviso?', 'Ele some do mural.', 'Apagar', true))) return; t.news = (t.news || []).filter(n => n.id !== el.dataset.id); persist(t, 'Aviso'); render(); };
-CH.cfg = el => {
+CH.cfg = async el => {
   const t = curT(); if (!t || !canEdit()) return;
   const path = el.dataset.path.split('.'); let v = el.type === 'checkbox' ? el.checked : el.value;
   if (el.dataset.type === 'int') v = parseInt(v, 10);
-  const koMade = t.matches.some(m => m.ph === 'K');
-  const qualKey = path[0] === 'g' && ['q', 'x', 'geral', 'k', 'third'].includes(path[1]) && t.stage === 'groups' && !koMade;
+  const koIds = t.matches.filter(m => m.ph === 'K').map(m => m.id); const koMade = koIds.length > 0; const koRes = t.matches.filter(m => m.ph === 'K' && m.res).length;
+  /* quem avança pode mudar depois do sorteio; se o mata-mata já existe, ele é montado de novo */
+  const qualKey = path[0] === 'g' && ['q', 'x', 'geral', 'k', 'third'].includes(path[1]) && t.cfg.fmt === 'groups' && t.groups.length > 0 && (t.stage === 'groups' || t.stage === 'ko');
   const structural = ['fmt', 'g', 'rr', 'se', 'de'].includes(path[0]) && !(path[0] === 'g' && path[1] === 'ko') && !qualKey;
-  if (structural && t.stage !== 'setup') { toast(koMade ? 'O mata-mata já foi gerado: remova o mata-mata para mudar isso.' : 'Refaça o sorteio para mudar isso.', 'err'); render(); return; }
+  if (structural && t.stage !== 'setup') { toast('Refaça o sorteio para mudar isso.', 'err'); render(); return; }
+  if (qualKey && koRes && !(await ask('Mudar quem avança?', koRes + ' resultado(s) do mata-mata serão apagados e a chave será montada de novo.', 'Mudar e refazer a chave', true))) { render(); return; }
   const before = JSON.stringify(t.cfg);
   let o = t.cfg; for (let i = 0; i < path.length - 1; i++) o = o[path[i]];
   o[path[path.length - 1]] = v; t.cfg = normCfg(t.cfg);
-  if (qualKey && path[1] === 'q' && t.cfg.g.x >= t.groups.filter(g => g.ids.length > t.cfg.g.q).length) t.cfg.g.x = 0;
+  if (path[0] === 'g' && t.cfg.fmt === 'groups') {
+    const sizes = t.groups.length ? t.groups.map(g => g.ids.length) : groupPlan(t.teams.length, Math.min(t.cfg.g.n, Math.max(1, Math.floor(t.teams.length / 2))));
+    const avail = sizes.filter(n => n > t.cfg.g.q).length; if (t.cfg.g.x > avail) t.cfg.g.x = avail;
+  }
   if (qualKey && !planInfo(t).ok) { const msg = planInfo(t).msg; t.cfg = normCfg(JSON.parse(before)); toast(msg, 'err'); render(); return; }
   if (path[0] === 'fmt') UI.draft = null;
+  if (qualKey && koMade) {
+    backup(t, 'Antes de mudar quem avança', true); removeKO(t); clearLive(t, koIds);
+    const R = resolver(t); if (groupsDone(t, R)) generateKO(t, t.cfg.g.ko, R);
+    persist(t, 'Quem avança', true); toast(t.stage === 'ko' ? 'Chave montada de novo' : 'Mata-mata removido até a fase de grupos terminar', 'ok'); render(); return;
+  }
   persist(t, 'Ajustes'); render();
 };
 CH.info = el => {
