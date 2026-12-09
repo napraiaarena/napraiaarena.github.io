@@ -854,7 +854,7 @@ function normT(raw) {
     bkn: clampInt(r.bkn, 0, 1e9, 0), bkAt: Number(r.bkAt) || 0, rev: clampInt(r.rev, 0, 1e12, 0),
     createdAt: Number(r.createdAt) || Date.now(), updatedAt: Number(r.updatedAt) || 0, sample: !!r.sample, pub: !r.sample && r.pub !== false,
     rules: { text: str(r.rules && r.rules.text, 20000), official: !(r.rules && r.rules.official === false) },
-    cal: normCal(r.cal), dayh: normDayH(r.dayh),
+    cal: normCal(r.cal), dayh: normDayH(r.dayh), vis: normVis(r.vis),
     eds: Array.isArray(r.eds) ? Array.from(new Set(r.eds.map(String).filter(x => /^[A-Za-z0-9_-]{6,64}$/.test(x)))).slice(0, 30) : []
   };
   const seen = new Set();
@@ -1055,7 +1055,7 @@ function planInfo(t) {
     out.groups = groupPlan(N, G); const minS = Math.min.apply(null, out.groups), maxS = Math.max.apply(null, out.groups);
     if (c.g.geral) {
       if (c.g.k > N) { out.ok = false; out.msg = 'Avançam ' + c.g.k + ' na classificação geral, mas só há ' + N + ' duplas'; return out; }
-      out.K = c.g.k; out.P = nextPow2(out.K); out.round = roundName(out.P);
+      out.K = c.g.k; out.P = nextPow2(out.K); out.round = roundName(out.P); out.byes = out.P - out.K;
       out.matches = out.groups.reduce((a, n) => a + C2(n), 0) + out.K - 1 + (c.g.third && out.K >= 4 ? 1 : 0);
       if (out.matches > MAX_MATCHES) { out.ok = false; out.msg = 'Seriam ' + out.matches + ' jogos (máximo ' + MAX_MATCHES + '). Use mais grupos ou outro formato.'; }
       return out;
@@ -1065,13 +1065,34 @@ function planInfo(t) {
     if (c.g.x > extraAvail) { out.ok = false; out.msg = 'Não há ' + c.g.x + ' grupos com ' + (c.g.q + 1) + 'º colocado'; return out; }
     if (c.g.x >= G && G > 0 && c.g.x > 0) { out.ok = false; out.msg = 'Os melhores ' + (c.g.q + 1) + 'º devem ser menos que o número de grupos'; return out; }
     out.K = G * c.g.q + c.g.x; if (out.K < 2) { out.ok = false; out.msg = 'Classifique pelo menos 2 duplas para o mata-mata'; return out; }
-    out.P = nextPow2(out.K); out.round = roundName(out.P);
+    out.P = nextPow2(out.K); out.round = roundName(out.P); out.byes = out.P - out.K;
     out.matches = out.groups.reduce((a, n) => a + C2(n), 0) + out.K - 1 + (c.g.third && out.K >= 4 ? 1 : 0);
     void maxS;
   }
   if (out.matches > MAX_MATCHES) { out.ok = false; out.msg = 'Seriam ' + out.matches + ' jogos (máximo ' + MAX_MATCHES + '). Use mais grupos ou outro formato.'; }
   return out;
 }
+/* Quem passa direto para a fase seguinte quando as classificadas não fecham a chave (4, 8, 16…) */
+function byeText(c, pl) {
+  if (!pl || !pl.ok || !pl.K || pl.P <= pl.K) return '';
+  const b = pl.P - pl.K; const into = roundName(pl.P / 2).toLowerCase(); const art = /^(quartas|oitavas|\d)/.test(into) ? 'as ' : 'a ';
+  let who;
+  if (c.g && c.g.geral) who = b === 1 ? 'A melhor dupla da classificação geral' : 'As ' + b + ' melhores duplas da classificação geral';
+  else {
+    const G = pl.groups.length; const parts = []; let left = b;
+    for (let p = 0; p <= c.g.q && left > 0; p++) {
+      const size = p < c.g.q ? G : c.g.x; const n = Math.min(left, size); left -= n; if (!n) continue;
+      const ord = (p + 1) + 'º';
+      parts.push(n === size && p < c.g.q ? (G === 1 ? 'o ' + ord + ' colocado' : 'todos os ' + ord + ' colocados') : n === 1 ? 'o melhor ' + ord + ' colocado' : 'os ' + n + ' melhores ' + ord + ' colocados');
+    }
+    who = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' e ' + parts[parts.length - 1] : parts[0];
+    who = who.charAt(0).toUpperCase() + who.slice(1);
+  }
+  return who + ' ' + (b === 1 ? 'passa' : 'passam') + ' direto para ' + art + into + ', sem jogar ' + (/^(quartas|oitavas|\d)/.test(roundName(pl.P).toLowerCase()) ? 'as ' : 'a ') + roundName(pl.P).toLowerCase() + '.';
+}
+/* O que o público vê na página de quem acompanha (o organizador sempre vê tudo) */
+const VIS_KEYS = ['jogos', 'class', 'chave', 'duplas', 'sorteio', 'regras'];
+function normVis(v) { const o = {}; VIS_KEYS.forEach(k => { o[k] = !(v && typeof v === 'object' && v[k] === false); }); return o; }
 function resetDraw(t) { t.groups = []; t.matches = []; t.stage = 'setup'; t.draw = null; t.ko = null; }
 
 /* ---------- Resolução de jogos ---------- */
@@ -1360,6 +1381,8 @@ function optimizeConflicts(ents) {
     for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) {
       const A = s[i], B = s[j];
       if (!A || !B || A.tier !== B.tier || A.g === B.g) continue;
+      if (!s[i ^ 1] !== !s[j ^ 1]) continue; // não troca quem passa direto
+
       s[i] = B; s[j] = A;
       const c = bracketCost(s);
       if (c < best) { best = c; improved = true; } else { s[i] = A; s[j] = B; }
@@ -1369,9 +1392,14 @@ function optimizeConflicts(ents) {
 }
 function koSlotsFromGroups(t, mode, R) {
   const q = qualifiedList(t, R); const seeds = [];
-  q.tiers.forEach(ti => (mode === 'draw' && !q.geral ? shuffle(ti) : ti.slice()).forEach(e => seeds.push(e)));
+  q.tiers.forEach(ti => ti.forEach(e => seeds.push(e)));
   const K = seeds.length; if (K < 2) return null;
-  const P = nextPow2(K); const pos = seedOrder(P);
+  const P = nextPow2(K); const pos = seedOrder(P); const b = P - K;
+  /* Sorteio dentro de cada colocação; quem passa direto (sem adversário na 1ª rodada) são sempre as melhores campanhas */
+  if (mode === 'draw' && !q.geral) {
+    let i0 = 0;
+    q.tiers.forEach(ti => { const free = []; for (let k = i0; k < i0 + ti.length; k++) if (k >= b) free.push(k); const pool = shuffle(free.map(k => seeds[k])); free.forEach((k, j) => { seeds[k] = pool[j]; }); i0 += ti.length; });
+  }
   const ents = optimizeConflicts(pos.map(sn => sn <= K ? seeds[sn - 1] : null));
   return { slots: ents.map(e => e ? e.id : BYE), ents, K, P };
 }
@@ -1819,6 +1847,8 @@ function rulesTemplate(t) {
   if (c.fmt === 'groups') {
     L.push('• As duplas são divididas em grupos no sorteio, de acordo com o número de inscritas, com grupos do tamanho mais parecido possível. Dentro de cada grupo, todas as duplas se enfrentam.');
     L.push(c.g.geral ? '• Avançam as ' + c.g.k + ' melhores duplas na classificação geral (somando todos os grupos).' : '• Classificam-se as ' + c.g.q + ' melhores de cada grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '') + '.');
+    const bt = t.groups && t.groups.length ? byeText(c, planInfo(t)) : '';
+    L.push('• Se o número de classificadas não fechar a chave (4, 8, 16…), as duplas com melhor campanha passam direto para a fase seguinte.' + (bt ? ' ' + bt : ''));
   }
   if (c.fmt === 'groups' || c.fmt === 'rr') {
     L.push('', '🔸 Classificação');
@@ -2523,8 +2553,22 @@ function tabList(t) {
   if (t.cfg.fmt === 'groups' || t.cfg.fmt === 'rr') a.push({ k: 'class', l: 'Tabela', i: 'table', d: 'Classificação e critérios de desempate' });
   if (t.cfg.fmt !== 'rr') a.push({ k: 'chave', l: 'Chave', i: 'bracket', d: 'Mata-mata em chave' });
   a.push({ k: 'duplas', l: 'Duplas', i: 'users', d: 'Duplas inscritas' }, { k: 'sorteio', l: 'Sorteio', i: 'shuffle', d: 'Grupos e confrontos sorteados' }, { k: 'regras', l: 'Regulamento', i: 'book', d: 'Regras da CBV e deste campeonato' });
-  if (canEdit()) a.push({ k: 'ajustes', l: 'Ajustes', i: 'gear', d: 'Dados, formato, regras e backup' });
-  return a;
+  if (canEdit()) { a.push({ k: 'ajustes', l: 'Ajustes', i: 'gear', d: 'Dados, formato, regras e backup' }); return a; }
+  return a.filter(x => x.k === 'inicio' || pubSees(t, x.k));
+}
+/* Partes que o público pode ver (Ajustes → O que o público vê). Quem edita vê tudo, menos na prévia do público. */
+function pubSees(t, k) { if (canEdit() && !UI.preview) return true; return !(t.vis && t.vis[k] === false); }
+function visHidden(t, k) { return !!(t.vis && t.vis[k] === false); }
+const VIS_LABEL = { jogos: ['Jogos e placares', 'Próximos jogos, jogos ao vivo e resultados'], class: ['Tabela de classificação', 'Tabelas dos grupos e classificação geral'], chave: ['Chave do mata-mata', 'Confrontos e resultados do mata-mata'], duplas: ['Duplas inscritas', 'Lista de duplas antes do sorteio'], sorteio: ['Sorteio', 'Como ficaram os grupos e os cabeças de chave'], regras: ['Regulamento', 'Formato, pontuação, desempate e regras do campeonato'] };
+function visKeys(t) { return VIS_KEYS.filter(k => !(k === 'class' && t.cfg.fmt !== 'groups' && t.cfg.fmt !== 'rr') && !(k === 'chave' && t.cfg.fmt === 'rr') && !(k === 'sorteio' && t.cfg.fmt === 'rr')); }
+function visCard(t) {
+  const ks = visKeys(t); const off = ks.filter(k => visHidden(t, k)).length;
+  return '<div class="card stack" id="visCard"><header>' + ic('eye') + '<h3>O que o público vê</h3><span class="sp"></span>' + (off ? '<span class="chip warn">' + off + ' escondida' + (off > 1 ? 's' : '') + '</span>' : '<span class="chip">Tudo visível</span>') + '</header>' +
+    '<p class="mut sm">Escolha o que aparece para quem abre o link. Você e os organizadores continuam vendo tudo.</p>' +
+    ks.map(k => '<label class="sw"><input id="vis_' + k + '" type="checkbox" data-ch="vis" data-k="' + k + '"' + (visHidden(t, k) ? '' : ' checked') + '><span><b>' + VIS_LABEL[k][0] + '</b><br><span class="mut sm">' + VIS_LABEL[k][1] + '</span></span></label>').join('') +
+    (t.cfg.fmt === 'groups' ? '<p class="mut sm">Os grupos também aparecem na tabela e nos jogos. Para esconder os grupos de vez, desligue Sorteio, Tabela e Jogos.</p>' : '') +
+    '<p class="mut sm">Isso só esconde partes da página. Não use para informações que precisam ser secretas.</p>' +
+    '<button type="button" class="btn ghost" data-act="preview">' + ic('eye') + 'Ver como o público</button></div>';
 }
 function navMain(t, tabs) {
   let want;
@@ -2576,7 +2620,8 @@ function viewT(t) {
   const main = navMain(t, tabs); const inMore = !main.some(x => x.k === UI.tab);
   let h = heroHTML(t, R, UI.tab !== 'inicio');
   h += '<nav class="tabs" aria-label="Seções do campeonato"><div class="wrap" data-keep="tabs">' + tabs.map(x => '<a href="#' + esc(t.id) + '" data-act="tab" data-k="' + x.k + '" class="' + (x.k === UI.tab ? 'on' : '') + '"' + (x.k === UI.tab ? ' aria-current="page"' : '') + '>' + ic(x.i) + x.l + '</a>').join('') + '</div></nav>';
-  h += '<div class="wrap tabc" id="tabc">' + (S.note ? note('info', esc(S.note)) + '<div style="height:14px"></div>' : '') + TABV[UI.tab](t, R) + '</div>';
+  const hid = canEdit() && visHidden(t, UI.tab) ? note('warn', '<b>Escondido do público.</b> Quem abre o link não vê esta parte. <button type="button" class="link" data-act="visGo">Mudar</button>') + '<div style="height:14px"></div>' : '';
+  h += '<div class="wrap tabc" id="tabc">' + (S.note ? note('info', esc(S.note)) + '<div style="height:14px"></div>' : '') + hid + TABV[UI.tab](t, R) + '</div>';
   h += '<nav class="bn" aria-label="Seções do campeonato">' + main.map(x => '<a href="#' + esc(t.id) + '" data-act="tab" data-k="' + x.k + '" class="' + (x.k === UI.tab ? 'on' : '') + '"' + (x.k === UI.tab ? ' aria-current="page"' : '') + '><span class="bi">' + ic(x.i) + '</span>' + x.l + '</a>').join('') +
     '<button type="button" data-act="more" class="' + (inMore ? 'on' : '') + '" aria-label="Mais seções e opções"><span class="bi">' + ic('dots') + '</span>' + (inMore ? esc((tabs.find(x => x.k === UI.tab) || {}).l || 'Mais') : 'Mais') + '</button></nav>';
   return h;
@@ -2598,30 +2643,42 @@ function viewSimple(t) {
   const news = (t.news || []).slice().sort((a, b) => b.at - a.at).slice(0, 3);
   if (news.length) h += '<div class="sec">' + secH('Avisos', 'mega') + '<div class="news">' + news.map(n => '<article><time>' + esc(ago(n.at)) + '</time><p>' + esc(n.text) + '</p></article>').join('') + '</div></div>';
   if (t.cfg.multi) h += calCard(t, R);
-  if (t.stage === 'setup') {
+  const show = k => pubSees(t, k); const h0 = h.length;
+  if (t.stage === 'setup' && show('duplas')) {
     h += '<div class="sec card"><header>' + ic('users') + '<h3>Duplas inscritas</h3><span class="sp"></span><span class="chip">' + t.teams.length + '</span></header>' + (t.teams.length ? '<div class="list">' + t.teams.map(x => '<div class="li">' + av(t, x.id, tm) + '<span class="nm">' + tn(t, x.id, tm) + '</span></div>').join('') + '</div>' : '<p class="mut">As duplas aparecem aqui quando forem cadastradas.</p>') + '<p class="tnote">O sorteio ainda não foi feito. Os jogos aparecem aqui assim que o organizador sortear.</p></div>';
   }
   const order = playOrder(t);
   const live = order.filter(m => R.state(m) === 'ready' && liveOf(t, m));
-  if (live.length) h += '<div class="sec">' + secH('Ao vivo agora', 'ball') + mlist(t, live, R, tm) + '</div>';
-  let next = order.filter(m => (R.state(m) === 'ready' && !liveOf(t, m)) || R.state(m) === 'wait');
+  if (live.length && show('jogos')) h += '<div class="sec">' + secH('Ao vivo agora', 'ball') + mlist(t, live, R, tm) + '</div>';
+  let next = show('jogos') ? order.filter(m => (R.state(m) === 'ready' && !liveOf(t, m)) || R.state(m) === 'wait') : [];
+  if (show('sorteio')) h += drawSimple(t, tm);
   if (next.length) { const n = UI.sAll.next ? next.length : 6; h += '<div class="sec">' + secH('Próximos jogos', 'clock') + mlist(t, next.slice(0, n), R, tm) + simpleMore('next', next.length, 6) + '</div>'; }
-  if (t.cfg.fmt === 'groups' && t.groups.length) {
+  if (t.cfg.fmt === 'groups' && t.groups.length && show('class')) {
     const q = qualifiedList(t, R); const tabs = q.tabs;
     let c = '';
     if (q.geral) c += '<div class="card"><header><h3>Classificação geral</h3><span class="sp"></span><span class="chip pri">' + q.K + ' avançam</span></header><div class="list">' + q.geral.map((e, i) => '<div class="li"><span class="seed' + (i < q.K ? ' in' : '') + '">' + (i + 1) + '</span>' + av(t, e.id, tm) + '<span class="nm">' + tn(t, e.id, tm) + '<br><span class="mut sm">Grupo ' + esc(e.g) + '</span></span><span class="num mut sm">' + e.s.v + 'V ' + e.s.d + 'D</span><span class="num b">' + e.s.pts + ' pts</span></div>').join('') + '</div></div><div style="height:14px"></div>';
     c += '<div class="grid3">' + tabs.map(g => '<div class="card"><header><h3>Grupo ' + esc(g.id) + '</h3><span class="sp"></span><span class="mut sm">' + g.played + '/' + g.total + ' jogos</span></header>' + miniTable(t, g, tm) + '</div>').join('') + '</div>';
     h += '<div class="sec">' + secH('Classificação', 'table') + c + '</div>';
-  } else if (t.cfg.fmt === 'rr' && t.matches.length) {
+  } else if (t.cfg.fmt === 'rr' && t.matches.length && show('class')) {
     const s = rrTable(t, R); h += '<div class="sec">' + secH('Classificação', 'table') + '<div class="card">' + miniTable(t, Object.assign({ id: '' }, s), tm) + '</div></div>';
   }
-  if (t.matches.some(m => m.ph === 'K')) h += '<div class="sec">' + secH(t.cfg.fmt === 'groups' ? 'Mata-mata' : 'Chave', 'bracket') + '<div class="card">' + koSections(t, R, {}) + '</div></div>';
-  const done = t.matches.filter(m => R.state(m) === 'done').sort((a, b) => (b.res.at || 0) - (a.res.at || 0) || b.n - a.n);
+  if (t.matches.some(m => m.ph === 'K') && show('chave')) h += '<div class="sec">' + secH(t.cfg.fmt === 'groups' ? 'Mata-mata' : 'Chave', 'bracket') + '<div class="card">' + koSections(t, R, {}) + '</div></div>';
+  const done = !show('jogos') ? [] : t.matches.filter(m => R.state(m) === 'done').sort((a, b) => (b.res.at || 0) - (a.res.at || 0) || b.n - a.n);
   if (done.length) { const n = UI.sAll.res ? done.length : 6; h += '<div class="sec">' + secH('Resultados', 'check') + mlist(t, done.slice(0, n), R, tm) + simpleMore('res', done.length, 6) + '</div>'; }
-  const mine = rulesHTML(t, false);
-  h += '<div class="sec">' + secH('Regulamento', 'book') + '<div class="stack" style="gap:10px"><details class="rule"><summary>Formato e pontuação</summary><div class="rule-b"><dl class="kv kv-x">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + (x[2] ? '<span class="kx">' + esc(x[2]) + '</span>' : '') + '</dd>').join('') + '</dl></div></details>' + mine + '</div></div>';
+  const mine = show('regras') ? rulesHTML(t, false) : '';
+  if (show('regras')) h += '<div class="sec">' + secH('Regulamento', 'book') + '<div class="stack" style="gap:10px"><details class="rule"><summary>Formato e pontuação</summary><div class="rule-b"><dl class="kv kv-x">' + formatKV(t).map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + (x[2] ? '<span class="kx">' + esc(x[2]) + '</span>' : '') + '</dd>').join('') + '</dl></div></details>' + mine + '</div></div>';
+  if (h.length === h0) h += '<div class="sec card empty">' + courtSVG() + '<h2>Em breve</h2><p class="mut">O organizador ainda vai liberar as informações deste campeonato.</p></div>';
   h += '<div class="s-foot"><span class="live-dot"></span><span>Esta página atualiza sozinha' + (t.updatedAt ? ' · última mudança ' + esc(ago(t.updatedAt)) : '') + '</span>' + (S.mode === 'viewer' ? '<button type="button" class="link" data-act="fullView">Ver versão completa</button>' : '') + (S.mode === 'owner' && !isAdmin() ? '<button type="button" class="link" data-act="login">' + ic('lock') + 'Área do organizador</button>' : '') + '</div>';
   return h + '</div>';
+}
+/* Sorteio na página do público: como ficaram os grupos */
+function drawSimple(t, tm) {
+  if (t.cfg.fmt !== 'groups' || !t.groups.length) return '';
+  const M = { random: 'Sorteio aleatório', pots: 'Cabeças de chave escolhidas + sorteio', serp: 'Por ranking, em serpentina', list: 'Pela ordem da lista' };
+  const how = t.draw && M[t.draw.method] ? M[t.draw.method] : '';
+  const cab = new Set(t.teams.filter(x => x.cab).map(x => x.id));
+  return '<div class="sec"><details class="rule"><summary>' + ic('shuffle') + ' Sorteio dos grupos</summary><div class="rule-b">' + (how ? '<p class="mut sm">' + esc(how) + (t.draw && t.draw.at ? ' · ' + esc(ago(t.draw.at)) : '') + '</p>' : '') +
+    '<div class="grid3">' + t.groups.map(g => '<div class="card"><header><h3>Grupo ' + esc(g.id) + '</h3></header><div class="list">' + g.ids.map(id => '<div class="li">' + av(t, id, tm) + '<span class="nm">' + tn(t, id, tm) + '</span>' + (cab.has(id) ? '<span class="chip pri">Cabeça</span>' : '') + '</div>').join('') + '</div></div>').join('') + '</div></div></details></div>';
 }
 function logoSrc(s) { return s.logo ? '/_blob/' + encodeURIComponent(s.logo) : s.img || ''; }
 function sponsLogo(s, cls) {
@@ -2710,22 +2767,24 @@ function tabInicio(t, R) {
   if (t.stage === 'setup') h += setupCard(t);
   const order = playOrder(t);
   const live = order.filter(m => R.state(m) === 'ready' && liveOf(t, m));
-  if (live.length) h += '<div class="sec">' + secH('Ao vivo agora', 'ball') + mlist(t, live, R, tm) + '</div>';
+  const sj = pubSees(t, 'jogos');
+  if (live.length && sj) h += '<div class="sec">' + secH('Ao vivo agora', 'ball') + mlist(t, live, R, tm) + '</div>';
   h += newsBlock(t);
-  let next = order.filter(m => R.state(m) === 'ready' && !liveOf(t, m));
-  if (!next.length) next = order.filter(m => R.state(m) === 'wait');
+  let next = sj ? order.filter(m => R.state(m) === 'ready' && !liveOf(t, m)) : [];
+  if (!next.length && sj) next = order.filter(m => R.state(m) === 'wait');
   if (next.length) h += '<div class="sec">' + secH('Próximos jogos', 'clock', moreLink('jogos', 'Ver todos')) + mlist(t, next.slice(0, 4), R, tm) + '</div>';
-  const last = t.matches.filter(m => R.state(m) === 'done').sort((a, b) => (b.res.at || 0) - (a.res.at || 0) || b.n - a.n).slice(0, 4);
+  const last = !sj ? [] : t.matches.filter(m => R.state(m) === 'done').sort((a, b) => (b.res.at || 0) - (a.res.at || 0) || b.n - a.n).slice(0, 4);
   if (last.length) h += '<div class="sec">' + secH('Últimos resultados', 'check') + mlist(t, last, R, tm) + '</div>';
-  if (t.cfg.fmt === 'groups' && t.groups.length && !fr) {
+  if (t.cfg.fmt === 'groups' && t.groups.length && !fr && pubSees(t, 'class')) {
     const tabs = groupTables(t, R);
     h += '<div class="sec">' + secH('Classificação', 'table', moreLink('class', 'Completa')) + '<div class="grid3">' + tabs.map(g => '<div class="card"><header><h3>Grupo ' + esc(g.id) + '</h3><span class="sp"></span><span class="mut sm">' + g.played + '/' + g.total + ' jogos</span></header>' + miniTable(t, g, tm) + '</div>').join('') + '</div></div>';
-  } else if (t.cfg.fmt === 'rr' && t.matches.length && !fr) {
+  } else if (t.cfg.fmt === 'rr' && t.matches.length && !fr && pubSees(t, 'class')) {
     const s = rrTable(t, R); h += '<div class="sec">' + secH('Classificação', 'table', moreLink('class', 'Completa')) + '<div class="card">' + miniTable(t, Object.assign({ id: '' }, s), tm, 6) + '</div></div>';
   }
-  const imgKind = fr || ch ? 'podio' : (t.cfg.fmt === 'groups' || t.cfg.fmt === 'rr') && t.matches.length ? 'class' : '';
+  const imgKind = fr || ch ? 'podio' : (t.cfg.fmt === 'groups' || t.cfg.fmt === 'rr') && t.matches.length && pubSees(t, 'class') ? 'class' : '';
+  const nOff = visKeys(t).filter(k => visHidden(t, k)).length; const canExp = canEdit() || (pubSees(t, 'jogos') && pubSees(t, 'class'));
   const own = canEdit();
-  h += '<div class="sec">' + secH('Compartilhar', 'share') + '<div class="card stack" style="margin-bottom:12px">' + (own ? (t.sample ? '<p class="mut sm">Campeonato de exemplo: nunca aparece para quem abre o link.</p>' : '<label class="sw"><input id="c_pub" type="checkbox" data-ch="pub"' + (t.pub ? ' checked' : '') + '><span><b>Visível na página do público</b><br><span class="mut sm">' + (t.pub ? 'Quem abre o link vê este campeonato.' : 'Oculto: só você vê este campeonato.') + '</span></span></label>') : '') + '<button type="button" class="btn sun big wide" data-act="invite">' + ic('share') + 'Enviar link para assistir</button></div><div class="tiles' + (own ? ' four' : '') + '"><button type="button" class="tile" data-act="share"><span class="ti">' + ic('msg') + '</span>Texto para WhatsApp</button><button type="button" class="tile s" data-act="img" data-kind="' + imgKind + '"' + (imgKind ? '' : ' disabled') + '><span class="ti">' + ic('image') + '</span>Imagem</button><button type="button" class="tile" data-act="share" data-k="files"><span class="ti">' + ic('download') + '</span>Exportar</button>' + (own ? '<button type="button" class="tile" data-act="preview"><span class="ti">' + ic('eye') + '</span>Página do público</button>' : '') + '</div>' +
+  h += '<div class="sec">' + secH('Compartilhar', 'share') + '<div class="card stack" style="margin-bottom:12px">' + (own ? (t.sample ? '<p class="mut sm">Campeonato de exemplo: nunca aparece para quem abre o link.</p>' : '<label class="sw"><input id="c_pub" type="checkbox" data-ch="pub"' + (t.pub ? ' checked' : '') + '><span><b>Visível na página do público</b><br><span class="mut sm">' + (t.pub ? 'Quem abre o link vê este campeonato.' : 'Oculto: só você vê este campeonato.') + '</span></span></label><button type="button" class="btn ghost" data-act="visGo">' + ic('eye') + 'O que o público vê' + (nOff ? ' · ' + nOff + ' escondida' + (nOff > 1 ? 's' : '') : '') + '</button>') : '') + '<button type="button" class="btn sun big wide" data-act="invite">' + ic('share') + 'Enviar link para assistir</button></div><div class="tiles' + (own ? ' four' : '') + '"><button type="button" class="tile" data-act="share"><span class="ti">' + ic('msg') + '</span>Texto para WhatsApp</button><button type="button" class="tile s" data-act="img" data-kind="' + imgKind + '"' + (imgKind ? '' : ' disabled') + '><span class="ti">' + ic('image') + '</span>Imagem</button>' + (canExp ? '<button type="button" class="tile" data-act="share" data-k="files"><span class="ti">' + ic('download') + '</span>Exportar</button>' : '') + (own ? '<button type="button" class="tile" data-act="preview"><span class="ti">' + ic('eye') + '</span>Página do público</button>' : '') + '</div>' +
     (SITE && own ? '<p class="mut sm" style="margin-top:12px">Quem abrir o link vê a página do público, simples e só de leitura, que atualiza sozinha a cada mudança sua. Não precisa de conta nem de senha para assistir.</p>' : '') +
     (!SITE && S.mode === 'owner' ? '<p class="mut sm" style="margin-top:12px">Para quem acompanha: envie o link pelo botão Compartilhar do Claude. Quem abrir vê a página do público, simples e só de leitura, que atualiza sozinha a cada mudança sua. Para ver os dados, a pessoa precisa estar conectada a uma conta Claude.</p>' : '') + '</div>';
   return h;
@@ -2950,6 +3009,7 @@ function tabChave(t, R) {
       h += tabHead('Chave');
       const left = t.matches.filter(m => m.ph === 'G' && R.state(m) !== 'done').length;
       const pl = planInfo(t);
+      if (canEdit()) { const gs = t.groups.map(g => g.ids.length); h += '<div class="card stack"><header>' + ic('users') + '<h3>Quem avança para o mata-mata</h3></header><p class="mut sm">Dá para mudar até o mata-mata ser gerado.</p><div class="grid2">' + qualFields(t, t.groups.length, gs.length ? Math.min.apply(null, gs) : 1, false) + '</div>' + qualNote(t) + '</div>'; }
       if (canEdit() && done) h += '<div class="card stack"><header>' + ic('bracket') + '<h3>Fase de grupos encerrada</h3></header><p>As ' + pl.K + ' duplas classificadas vão para ' + esc(roundName(pl.P).toLowerCase()) + '. ' + (t.cfg.g.geral ? 'A chave segue a classificação geral (1º × 4º, 2º × 3º…), evitando duplas do mesmo grupo na 1ª rodada quando possível.' : 'Duplas do mesmo grupo ficam em lados opostos sempre que possível.') + '</p>' +
         (t.cfg.g.geral ? '' : '<label class="fld"><span>Posição na chave</span><select id="c_g_ko2" data-ch="cfg" data-path="g.ko"><option value="draw"' + (t.cfg.g.ko === 'draw' ? ' selected' : '') + '>Sorteio dentro de cada colocação (como a FIVB)</option><option value="index"' + (t.cfg.g.ko === 'index' ? ' selected' : '') + '>Índice técnico: melhores campanhas enfrentam as piores</option></select></label>') + tog('g.third', t.cfg.g.third, 'Disputa de 3º lugar') + '<button class="btn sun big" data-act="genKO">' + ic('shuffle') + 'Gerar mata-mata</button></div><div style="height:14px"></div>';
       else h += note('info', done ? 'A fase de grupos terminou. O organizador vai gerar o mata-mata.' : 'Faltam ' + left + ' jogo(s) da fase de grupos. Abaixo, uma prévia da chave se a fase terminasse agora.') + '<div style="height:14px"></div>';
@@ -2969,7 +3029,7 @@ function tabChave(t, R) {
 function planText(t) {
   const pl = planInfo(t); if (!pl.ok) return note('warn', esc(pl.msg));
   let s = pl.N + ' duplas';
-  if (t.cfg.fmt === 'groups') s += ' em ' + pl.groups.length + ' grupo(s) de ' + Array.from(new Set(pl.groups)).sort((a, b) => b - a).join(' ou ') + ' · ' + pl.K + (t.cfg.g.geral ? ' melhores na classificação geral' : ' classificadas') + ' → ' + roundName(pl.P).toLowerCase();
+  if (t.cfg.fmt === 'groups') s += ' em ' + pl.groups.length + ' grupo(s) de ' + Array.from(new Set(pl.groups)).sort((a, b) => b - a).join(' ou ') + ' · ' + pl.K + (t.cfg.g.geral ? ' melhores na classificação geral' : ' classificadas') + ' → ' + roundName(pl.P).toLowerCase() + (pl.byes ? ' (' + pl.byes + ' direto para ' + (pl.P === 4 ? 'a final' : pl.P === 8 ? 'a semifinal' : pl.P === 16 ? 'as quartas' : 'a fase seguinte') + ')' : '');
   else if (t.cfg.fmt === 'se') s += ' · chave de ' + pl.P + (pl.P > pl.N ? ' (' + (pl.P - pl.N) + ' avançam direto)' : '');
   else if (t.cfg.fmt === 'de') s += ' · chave de ' + pl.P + ' com repescagem';
   else s += ' · todas contra todas' + (t.cfg.rr.legs === 2 ? ' em turno e returno' : '');
@@ -2996,6 +3056,28 @@ function tabDuplas(t, R) {
 /* ---------- Sorteio ---------- */
 function sel(path, opts, cur, type) { return '<select id="c_' + path.replace(/\./g, '_') + '" data-ch="cfg" data-path="' + path + '"' + (type ? ' data-type="' + type + '"' : '') + '>' + opts.map(o => '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + (o[2] ? ' disabled' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>'; }
 function tog(path, on, label) { return '<label class="sw"><input id="c_' + path.replace(/\./g, '_') + '" type="checkbox" data-ch="cfg" data-path="' + path + '" data-type="bool"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>'; }
+/* Quem avança para o mata-mata: por grupo (com melhores Nº colocados) ou pela classificação geral */
+function qualFields(t, G, minS, withKo) {
+  const c = t.cfg; const N = t.teams.length; const K = c.g.geral ? c.g.k : G * c.g.q + c.g.x;
+  const into = k => { const P = nextPow2(k); const by = P - k; return roundName(P).toLowerCase() + (by ? ', ' + by + ' direto para ' + (P === 4 ? 'a final' : P === 8 ? 'a semifinal' : P === 16 ? 'as quartas' : 'a fase seguinte') : ''); };
+  let h = '<label class="fld"><span>Quem avança para o mata-mata</span>' + sel('g.geral', [[0, 'As melhores de cada grupo'], [1, 'As melhores na classificação geral (todos os grupos juntos)']], c.g.geral ? 1 : 0, 'int') + '</label>';
+  if (c.g.geral) h += '<label class="fld"><span>Quantas avançam no total</span>' + sel('g.k', Array.from({ length: Math.max(1, Math.min(32, N) - 1) }, (_, i) => { const k = i + 2; return [k, k + ' duplas (' + into(k) + ')']; }), c.g.k, 'int') + '</label>';
+  else {
+    h += '<label class="fld"><span>Classificam por grupo</span>' + sel('g.q', Array.from({ length: Math.max(1, Math.min(8, minS)) }, (_, i) => [i + 1, (i + 1) + ' primeira' + (i ? 's' : '') + ' de cada grupo']), c.g.q, 'int') + '</label>';
+    h += '<label class="fld"><span>Mais os melhores ' + (c.g.q + 1) + 'º colocados (quantos?)</span>' + sel('g.x', Array.from({ length: Math.max(1, G) }, (_, i) => [i, i === 0 ? 'Nenhum' : i + ' (total ' + (G * c.g.q + i) + ' no mata-mata)']), c.g.x, 'int') + '</label>';
+    if (withKo) h += '<label class="fld"><span>Posição no mata-mata</span>' + sel('g.ko', [['draw', 'Sorteio dentro de cada colocação'], ['index', 'Índice técnico (melhor x pior)']], c.g.ko) + '</label>';
+  }
+  void K; return h;
+}
+function qualNote(t) {
+  const c = t.cfg; const pl = planInfo(t); if (!pl.ok) return note('warn', esc(pl.msg));
+  const bt = byeText(c, pl);
+  let s = '<b>' + pl.K + ' duplas no mata-mata, começando ' + (pl.P === 2 ? 'pela final' : pl.P === 4 ? 'pela semifinal' : 'pelas ' + esc(roundName(pl.P).toLowerCase())) + '.</b>';
+  if (bt) s += ' ' + esc(bt);
+  if (c.g.geral) s += ' Todas as duplas entram numa tabela única, comparadas por pontos por jogo e pelos critérios de desempate entre grupos. A chave segue a classificação geral (1º × último, 2º × penúltimo…), evitando duplas do mesmo grupo na 1ª rodada quando possível.';
+  else if (bt) s += ' Quem passa direto é escolhido pela campanha (critérios de desempate entre grupos), não por sorteio.';
+  return note('info', s);
+}
 function drawConfig(t) {
   const N = t.teams.length; const c = t.cfg; const rk = c.useRank;
   const methods = [['random', 'Sorteio aleatório'], ['pots', 'Cabeças de chave escolhidas + sorteio'], ['serp', 'Por ranking, em serpentina (CBV/FIVB)' + (rk ? '' : ' (ative o ranking)'), !rk]];
@@ -3003,12 +3085,7 @@ function drawConfig(t) {
   if (c.fmt === 'groups') {
     const maxG = Math.max(1, Math.floor(N / 2)); const G = Math.min(c.g.n, maxG); const sizes = groupPlan(N, G); const minS = Math.max(1, Math.min.apply(null, sizes.length ? sizes : [1]));
     h += '<div class="grid2"><label class="fld"><span>Número de grupos</span>' + sel('g.n', Array.from({ length: Math.min(16, maxG) }, (_, i) => [i + 1, (i + 1) + ' grupo' + (i ? 's' : '') + ' (' + Array.from(new Set(groupPlan(N, i + 1))).sort((a, b) => b - a).join(' ou ') + ' duplas)']), c.g.n, 'int') + '</label>' +
-      '<label class="fld"><span>Quem avança para o mata-mata</span>' + sel('g.geral', [[0, 'As melhores de cada grupo'], [1, 'As melhores na classificação geral']], c.g.geral ? 1 : 0, 'int') + '</label>' +
-      (c.g.geral ? '<label class="fld"><span>Quantas avançam no total</span>' + sel('g.k', Array.from({ length: Math.max(1, Math.min(32, N) - 1) }, (_, i) => { const k = i + 2; const by = nextPow2(k) - k; return [k, k + ' duplas' + (by ? ' (' + by + ' avança' + (by > 1 ? 'm' : '') + ' direto)' : '')]; }), c.g.k, 'int') + '</label>'
-        : '<label class="fld"><span>Classificam por grupo</span>' + sel('g.q', Array.from({ length: Math.max(1, Math.min(8, minS)) }, (_, i) => [i + 1, (i + 1) + ' primeira' + (i ? 's' : '')]), c.g.q, 'int') + '</label>' +
-        '<label class="fld"><span>Mais os melhores ' + (c.g.q + 1) + 'º colocados</span>' + sel('g.x', Array.from({ length: Math.max(1, G) }, (_, i) => [i, i === 0 ? 'Nenhum' : String(i)]), c.g.x, 'int') + '</label>' +
-        '<label class="fld"><span>Posição no mata-mata</span>' + sel('g.ko', [['draw', 'Sorteio dentro de cada colocação'], ['index', 'Índice técnico (melhor x pior)']], c.g.ko) + '</label>') + '</div>' +
-      (c.g.geral ? '<p class="mut sm">Todas as duplas entram numa tabela única, comparadas por pontos por jogo e depois pelos critérios de desempate. A chave segue a classificação geral (1º × 4º, 2º × 3º…), evitando duplas do mesmo grupo na 1ª rodada quando possível.</p>' : '') + tog('g.third', c.g.third, 'Disputa de 3º lugar');
+      qualFields(t, G, minS, true) + '</div>' + qualNote(t) + tog('g.third', c.g.third, 'Disputa de 3º lugar');
   } else if (c.fmt === 'rr') {
     h += '<label class="fld"><span>Turnos</span>' + sel('rr.legs', [[1, 'Turno único (cada dupla enfrenta as outras uma vez)'], [2, 'Turno e returno (duas vezes)']], c.rr.legs, 'int') + '</label>' + tog('rr.shuffle', c.rr.shuffle, 'Sortear a ordem dos confrontos');
   } else if (c.fmt === 'se') {
@@ -3160,7 +3237,8 @@ function formatKV(t) {
     const drawn = t.groups && t.groups.length;
     const how = drawn ? (t.groups.length === 1 ? 'Grupo único' : t.groups.length + ' grupos') : 'Formados no sorteio, conforme o número de duplas inscritas';
     const adv = c.g.geral ? 'avançam as ' + c.g.k + ' melhores na classificação geral' : 'classificam ' + c.g.q + ' por grupo' + (c.g.x ? ' e os ' + c.g.x + ' melhores ' + (c.g.q + 1) + 'º colocados' : '');
-    kv.push(['Grupos', how + '; ' + adv + '; mata-mata ' + (c.g.third ? 'com' : 'sem') + ' disputa de 3º lugar', c.g.geral ? 'A classificação geral junta as duplas de todos os grupos e compara pelos pontos por jogo e pelos critérios de desempate entre grupos.' : 'O número de grupos depende de quantas duplas se inscreverem; os grupos ficam com tamanhos o mais parecidos possível.' + (c.g.x ? ' Os melhores ' + (c.g.q + 1) + 'º colocados são comparados entre os grupos.' : '')]);
+    const bt = drawn ? byeText(c, planInfo(t)) : '';
+    kv.push(['Grupos', how + '; ' + adv + '; mata-mata ' + (c.g.third ? 'com' : 'sem') + ' disputa de 3º lugar', (bt ? bt + ' ' : 'Se as classificadas não fecharem a chave (4, 8, 16…), as melhores campanhas passam direto para a fase seguinte. ') + (c.g.geral ? 'A classificação geral junta as duplas de todos os grupos e compara pelos pontos por jogo e pelos critérios de desempate entre grupos.' : 'O número de grupos depende de quantas duplas se inscreverem; os grupos ficam com tamanhos o mais parecidos possível.' + (c.g.x ? ' Os melhores ' + (c.g.q + 1) + 'º colocados são comparados entre os grupos.' : ''))]);
   }
   if (c.fmt === 'rr') kv.push(['Turnos', c.rr.legs === 2 ? 'Turno e returno' : 'Turno único', c.rr.legs === 2 ? 'Cada dupla enfrenta as outras duas vezes.' : 'Cada dupla enfrenta as outras uma vez.']);
   if (c.fmt === 'se') kv.push(['Chave', 'Eliminatória simples ' + (c.se.third ? 'com' : 'sem') + ' disputa de 3º lugar', 'Se o número de duplas não fechar a chave, as mais bem posicionadas avançam direto para a 2ª rodada.']);
@@ -3244,6 +3322,7 @@ function tabAjustes(t) {
   const c = t.cfg; const setup = t.stage === 'setup';
   let h = tabHead('Ajustes') + '<div class="stack">';
   h += '<div class="card stack"><header>' + ic('edit') + '<h3>Dados do campeonato</h3></header><label class="fld"><span>Nome</span><input id="f_name" value="' + esc(t.name) + '" maxlength="80" data-ch="info" data-f="name"></label><div class="grid2"><label class="fld"><span>Categoria</span><input id="f_cat" value="' + esc(t.cat) + '" maxlength="40" list="cats2" data-ch="info" data-f="cat"><datalist id="cats2">' + CATS.map(x => '<option value="' + x + '">').join('') + '</datalist></label><label class="fld"><span>' + (c.multi ? 'Data da 1ª rodada' : 'Data') + '</span><input id="f_date" type="date" value="' + esc(t.date) + '" data-ch="info" data-f="date"></label></div><label class="fld"><span>Local</span><input id="f_place" value="' + esc(t.place) + '" maxlength="80" data-ch="info" data-f="place"></label>' + (t.sample ? '' : '<label class="sw"><input type="checkbox" data-ch="pub"' + (t.pub ? ' checked' : '') + '><span>Mostrar na página do público</span></label>') + '<label class="fld"><span>Observações do regulamento (aparecem para todos)</span><textarea id="f_notes" maxlength="4000" data-ch="info" data-f="notes" placeholder="Ex.: inscrição, premiação, horário de chegada, uniforme…">' + esc(t.notes) + '</textarea></label></div>';
+  h += visCard(t);
   h += daysCard(t);
   h += '<div class="card stack"><header>' + ic('bracket') + '<h3>Formato</h3></header>' + (setup ? '<label class="fld"><span>Sistema de disputa</span>' + sel('fmt', Object.keys(FORMAT_LABEL).map(k => [k, FORMAT_LABEL[k]]), c.fmt) + '</label><p class="mut sm">Grupos, classificados e método do sorteio ficam na aba Sorteio.</p>' : '<p class="mut">' + esc(FORMAT_LABEL[c.fmt]) + '. Para mudar o sistema de disputa, refaça o sorteio.</p>') +
     (c.fmt !== 'rr' ? '<label class="fld"><span>Ordem dos jogos</span><select id="c_order" data-ch="order"><option value="fase"' + (c.order === 'fase' ? ' selected' : '') + '>Por fase (rodada a rodada)</option><option value="chave"' + (c.order === 'chave' ? ' selected' : '') + '>' + (c.fmt === 'groups' ? 'Seguindo as chaves (grupo a grupo, cada grupo na sua quadra)' : 'Seguindo a chave (pelo caminho da chave)') + '</option></select></label>' : '') + '</div>';
@@ -3561,6 +3640,8 @@ MODALS.share = p => {
   if (t.matches.some(m => m.ph === 'K')) kinds.push(['chave', 'Chave']);
   if (t.matches.length) kinds.push(['full', 'Resumo completo']);
   if (fin) { kinds.unshift(['final', 'Resultado final']); const i = kinds.findIndex(x => x[0] === 'full'); if (i > 0) kinds.unshift(kinds.splice(i, 1)[0]); }
+  if (!canEdit()) { const need = { geral: ['jogos', 'class'], full: ['jogos', 'class', 'chave'], res: ['jogos'], prox: ['jogos'], class: ['class'], chave: ['chave'] }; for (let i = kinds.length - 1; i >= 0; i--) if ((need[kinds[i][0]] || []).some(x => !pubSees(t, x))) kinds.splice(i, 1); }
+  if (!kinds.length) return sheet('Enviar no WhatsApp', '<p class="mut">O organizador ainda não liberou os jogos e a tabela deste campeonato. Envie o link para acompanhar.</p>', '<button class="btn sun" data-act="invite">' + ic('share') + 'Enviar link</button><button class="btn ghost" data-act="close">Fechar</button>');
   const k = kinds.some(x => x[0] === p.k) ? p.k : kinds[0][0];
   const img = p.mode === 'img';
   const modeSeg = '<div class="seg" role="radiogroup" aria-label="Enviar como"><button type="button" class="' + (img ? '' : 'on') + '" data-act="shareMode" data-k="txt">' + ic('msg') + 'Texto</button><button type="button" class="' + (img ? 'on' : '') + '" data-act="shareMode" data-k="img">' + ic('image') + 'Imagem</button></div>';
@@ -4192,6 +4273,12 @@ ACT.logout = () => { if (SITE) { logoutSite(); return; } LS.set(K_ADM, null); UI
 ACT.invite = () => openModal('invite', { tid: UI.route === 't' ? UI.tid : null });
 ACT.copyLink = () => { const p = UI.modal && UI.modal.props; const t = p && p.tid ? S.ts[p.tid] : null; copyText(inviteText(t && t.pub ? t : null), 'Link copiado! Agora é só colar na conversa.'); };
 ACT.nativeShare = async () => { const p = UI.modal && UI.modal.props; const t = p && p.tid ? S.ts[p.tid] : null; try { await navigator.share({ title: 'Na Praia Arena', text: inviteText(t && t.pub ? t : null).replace('\n' + PUBLIC_URL, ''), url: PUBLIC_URL }); } catch (e) { /* cancelado */ } };
+CH.vis = el => {
+  const t = curT(); if (!t || !canEdit()) return;
+  t.vis = Object.assign({}, t.vis || {}); t.vis[el.dataset.k] = !!el.checked;
+  persist(t, 'O que o público vê'); toast(el.checked ? 'Visível para o público' : 'Escondido do público', 'ok'); render();
+};
+ACT.visGo = () => { const t = curT(); if (!t || !canEdit()) return; closeAllModals(); UI.preview = false; UI.tab = 'ajustes'; render(); setTimeout(() => { const c = document.getElementById('visCard'); if (c) c.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); };
 CH.pub = el => {
   const t = el.dataset.tid ? S.ts[el.dataset.tid] : curT(); if (!t || !canEdit() || t.sample) { if (t && t.sample) el.checked = false; return; }
   t.pub = !!el.checked; persist(t, t.pub ? 'Publicado' : 'Ocultado'); if (SITE && S.live[t.id]) persistLive(t.id);
@@ -4641,10 +4728,14 @@ CH.cfg = el => {
   const path = el.dataset.path.split('.'); let v = el.type === 'checkbox' ? el.checked : el.value;
   if (el.dataset.type === 'int') v = parseInt(v, 10);
   const koMade = t.matches.some(m => m.ph === 'K');
-  const structural = ['fmt', 'g', 'rr', 'se', 'de'].includes(path[0]) && !(path[0] === 'g' && path[1] === 'ko') && !(path[0] === 'g' && path[1] === 'third' && t.stage === 'groups' && !koMade);
-  if (structural && t.stage !== 'setup') { toast('Refaça o sorteio para mudar isso.', 'err'); render(); return; }
+  const qualKey = path[0] === 'g' && ['q', 'x', 'geral', 'k', 'third'].includes(path[1]) && t.stage === 'groups' && !koMade;
+  const structural = ['fmt', 'g', 'rr', 'se', 'de'].includes(path[0]) && !(path[0] === 'g' && path[1] === 'ko') && !qualKey;
+  if (structural && t.stage !== 'setup') { toast(koMade ? 'O mata-mata já foi gerado: remova o mata-mata para mudar isso.' : 'Refaça o sorteio para mudar isso.', 'err'); render(); return; }
+  const before = JSON.stringify(t.cfg);
   let o = t.cfg; for (let i = 0; i < path.length - 1; i++) o = o[path[i]];
   o[path[path.length - 1]] = v; t.cfg = normCfg(t.cfg);
+  if (qualKey && path[1] === 'q' && t.cfg.g.x >= t.groups.filter(g => g.ids.length > t.cfg.g.q).length) t.cfg.g.x = 0;
+  if (qualKey && !planInfo(t).ok) { const msg = planInfo(t).msg; t.cfg = normCfg(JSON.parse(before)); toast(msg, 'err'); render(); return; }
   if (path[0] === 'fmt') UI.draft = null;
   persist(t, 'Ajustes'); render();
 };
