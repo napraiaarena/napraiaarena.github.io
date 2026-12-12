@@ -772,7 +772,7 @@ function normCfg(c) {
   const o = d;
   o.fmt = ['groups', 'rr', 'se', 'de', 'king'].includes(c.fmt) ? c.fmt : 'groups';
   const kk = c.k || {};
-  o.k = { method: kk.method === 'serp' ? 'serp' : 'random', fin: kk.fin === 'direto' ? 'direto' : 'fases', title: ['rei', 'rainha', 'neutro'].includes(kk.title) ? kk.title : 'rei' };
+  o.k = { method: kk.method === 'serp' ? 'serp' : 'random', fin: kk.fin === 'direto' ? 'direto' : 'fases', title: ['rei', 'rainha', 'neutro'].includes(kk.title) ? kk.title : 'rei', mode: kk.mode === 'todos' ? 'todos' : 'grupos', tf: kk.tf === 'final' ? 'final' : 'tab' };
   const g = c.g || {};
   o.g = { n: clampInt(g.n, 1, 16, 4), q: clampInt(g.q, 1, 16, 2), x: clampInt(g.x, 0, 16, 0), method: ['random', 'pots', 'serp'].includes(g.method) ? g.method : 'random', ko: g.ko === 'index' ? 'index' : 'draw', third: g.third !== false, geral: !!g.geral, k: clampInt(g.k, 2, 128, 4) };
   const rr = c.rr || {};
@@ -1111,6 +1111,40 @@ function normVis(v) { const o = {}; VIS_KEYS.forEach(k => { o[k] = !(v && typeof
    ou de 5 (5 jogos, cada atleta descansa uma vez). Classifica por vitórias, saldo de pontos e pontos feitos.
    Os melhores seguem para a próxima fase, até o quarteto final, que decide o Rei ou a Rainha da Praia. */
 const KROT = { 4: [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]], 5: [[[0, 1], [2, 3]], [[0, 2], [1, 4]], [[0, 3], [2, 4]], [[0, 4], [1, 3]], [[1, 2], [3, 4]]] };
+/* Todos com todos (grupo único): cada atleta joga uma vez com cada um dos outros como parceiro e enfrenta cada um duas vezes.
+   Tabelas prontas e conferidas para 8, 9, 12, 13, 16 e 17 atletas. Rodadas separadas por "|"; cada jogo "abcd" = a+b × c+d (base 36).
+   Com 9, 13 e 17, um atleta diferente descansa em cada rodada. Com 4 e 5, vale a tabela do grupo (KROT). */
+const KTODOS = {
+  8: '01243657|12354067|23465107|34506217|45610327|56021437|60132547',
+  9: '12473856|06782534|04361758|08142657|05281367|02163748|07451823|01352468|03271546',
+  12: '0125378a496b|123648905a7b|234759a1608b|34586a02719b|4569701382ab|567a8124930b|67809235a41b|7891a346052b|89a20457163b|9a031568274b|a0142679385b',
+  13: '14273c685b9a|253840796cab|3649518a70bc|475a629b81c0|586b73ac9201|697c84b0a312|7a8095c1b423|8b91a602c534|9ca2b7130645|a0b3c8241756|b1c409352867|c2051a463978|03162b574a89',
+  16: '01263d4a58cf7e9b|12374e5b69df80ac|2348506c7aef91bd|3459617d8b0fa2ce|456a728e9c1fb3d0|567b8390ad2fc4e1|678c94a1be3fd502|789da5b2c04fe613|89aeb6c3d15f0724|9ab0c7d4e26f1835|abc1d8e5037f2946|bcd2e906148f3a57|cde30a17259f4b68|de041b2836af5c79|e0152c3947bf6d8a',
+  17: '172348cf5abd6e9g|283459dg6bce7fa0|39456ae07cdf8gb1|4a567bf18deg90c2|5b678cg29ef0a1d3|6c789d03afg1b2e4|7d89ae14bg02c3f5|8e9abf25c013d4g6|9fabcg36d124e507|agbcd047e235f618|b0cde158f346g729|c1def269g457083a|d2efg37a0568194b|e3fg048b16792a5c|f4g0159c278a3b6d|g50126ad389b4c7e|061237be49ac5d8f'
+};
+const KT_SIZES = [4, 5, 8, 9, 12, 13, 16, 17];
+const KT_CACHE = {};
+/* Rodadas do todos com todos: lista de rodadas, cada uma com seus jogos [[a, b], [c, d]] (posições no grupo). */
+function kingRounds(n) {
+  if (KT_CACHE[n]) return KT_CACHE[n];
+  let r = [];
+  if (n === 4 || n === 5) r = KROT[n].map(g => [g]);
+  else if (KTODOS[n]) r = KTODOS[n].split('|').map(s => { const out = []; for (let i = 0; i + 3 < s.length; i += 4) { const p = j => parseInt(s[i + j], 36); out.push([[p(0), p(1)], [p(2), p(3)]]); } return out; });
+  KT_CACHE[n] = r; return r;
+}
+function kingTodos(t) { return !!(t && t.cfg && t.cfg.k && t.cfg.k.mode === 'todos'); }
+/* Todos com todos seguido do quarteto final com os 4 melhores (só com 8 atletas ou mais). */
+function kingTF(t) { if (!kingTodos(t) || t.cfg.k.tf !== 'final') return false; const g1 = (t.groups || []).find(g => (g.kp || 1) === 1); return (g1 ? g1.ids.length : t.teams.length) >= 8; }
+function kingTodosMsg(N) {
+  if (N > 17) return 'No todos com todos o máximo é 17 atletas. Com ' + N + ', use grupos de 4.';
+  const lo = KT_SIZES.filter(x => x < N).pop(), hi = KT_SIZES.find(x => x > N);
+  return 'No todos com todos, cada atleta joga uma vez com cada um dos outros como parceiro, e isso só fecha com 4, 5, 8, 9, 12, 13, 16 ou 17 atletas. Com ' + N + ', inscreva ' + (hi - N) + ' a mais' + (lo ? ' ou ' + (N - lo) + ' a menos' : '') + ', ou use grupos de 4.';
+}
+function kingWho(t) { return ({ 'Campeão': 'o campeão', 'Rainha da Praia': 'a Rainha da Praia', 'Rei da Praia': 'o Rei da Praia' })[kingTitle(t)]; }
+/* Número da rodada (ou do jogo) dentro da fase. No todos com todos, cada rodada tem vários jogos ao mesmo tempo. */
+function kingRoundNo(t, m) { return kingTodos(t) && kingKp(t, m.g) === 1 ? m.rd : ((m.rd - 1) % 10) + 1; }
+/* "do todos com todos" / "da fase 2" / "da final" */
+function kingPhaseDa(t, kp, last) { return kingTodos(t) && kp === 1 ? 'do todos com todos' : 'da ' + kingPhaseName(kp, last).toLowerCase(); }
 const KING_MAX = 64;
 function kid(a, b) { return 'k:' + a + '+' + b; }
 function atoms(id) { return typeof id === 'string' && id.indexOf('k:') === 0 ? id.slice(2).split('+') : [id]; }
@@ -1121,6 +1155,13 @@ function kingPlan(t) {
   const N = t.teams.length; const out = { ok: true, msg: '', N, phases: [], games: 0 };
   if (N < 4) { out.ok = false; out.msg = 'Cadastre pelo menos 4 atletas'; return out; }
   if (N > KING_MAX) { out.ok = false; out.msg = 'Máximo de ' + KING_MAX + ' atletas no Rei/Rainha da Praia'; return out; }
+  if (kingTodos(t)) {
+    if (KT_SIZES.indexOf(N) < 0) { out.ok = false; out.msg = kingTodosMsg(N); return out; }
+    out.phases.push({ n: N, sizes: [N], games: N * (N - 1) / 4, todos: true });
+    if (kingTF(t)) out.phases.push({ n: 4, sizes: [4], games: 3, from: 1 });
+    out.games = out.phases.reduce((a, p) => a + p.games, 0);
+    return out;
+  }
   const sizes = kingSizes(N);
   if (!sizes) { out.ok = false; out.msg = 'Com ' + N + ' atletas não dá para formar grupos de 4 ou 5. Inscreva ' + (N === 11 ? '1 atleta a mais ou 3 a menos' : (8 - N) + ' atleta' + (8 - N > 1 ? 's' : '') + ' a mais ou ' + (N - 5) + ' a menos') + '.'; return out; }
   out.phases.push({ n: N, sizes, games: sizes.reduce((a, n) => a + kingGames(n), 0) });
@@ -1131,10 +1172,11 @@ function kingPlan(t) {
 }
 function kingPhase(t) { let k = 0; (t.groups || []).forEach(g => { if ((g.kp || 0) > k) k = g.kp; }); return k; }
 function kingKp(t, gid) { const g = (t.groups || []).find(x => x.id === gid); return g ? g.kp || 0 : 0; }
-function kingIsFinal(t) { const kp = kingPhase(t); return kp > 0 && t.groups.filter(g => g.kp === kp).length === 1; }
-function kingPhaseName(kp, last) { return kp === last ? (last === 1 ? 'Grupo único (final)' : 'Final') : 'Fase ' + kp; }
+function kingIsFinal(t) { const kp = kingPhase(t); return kp > 0 && t.groups.filter(g => g.kp === kp).length === 1 && !(kp === 1 && kingTF(t)); }
+function kingPhaseName(kp, last, todos) { if (todos && kp === 1) return 'Todos com todos'; return kp === last ? (last === 1 ? 'Grupo único (final)' : 'Final') : 'Fase ' + kp; }
 function kingGroupName(t, gid) {
   const g = (t.groups || []).find(x => x.id === gid); if (!g) return 'Grupo ' + gid;
+  if (kingTodos(t) && (g.kp || 1) === 1) return 'Grupo único';
   const same = t.groups.filter(x => x.kp === g.kp); const last = kingIsFinal(t) && g.kp === kingPhase(t);
   if (same.length === 1 && (last || g.kp > 1)) return 'Final';
   const L = groupLetter(same.indexOf(g));
@@ -1164,7 +1206,7 @@ function kingPhaseDone(t, R, kp) { R = R || resolver(t); const ms = t.matches.fi
 /* Quem segue para a próxima fase: 1º de cada grupo, depois os melhores 2º, e assim por diante, até completar grupos de 4. */
 function kingQualified(t, R, kp) {
   R = R || resolver(t); kp = kp || kingPhase(t);
-  const tabs = t.groups.filter(g => g.kp === kp).map(g => kingTable(t, g.id, R)); const M = kingNext(tabs.length, t.cfg); const cmp = kingCross(t);
+  const tabs = t.groups.filter(g => g.kp === kp).map(g => kingTable(t, g.id, R)); const M = kingTodos(t) && kp === 1 ? (kingTF(t) ? 4 : 0) : kingNext(tabs.length, t.cfg); const cmp = kingCross(t);
   let maxS = 0; tabs.forEach(g => { if (g.order.length > maxS) maxS = g.order.length; });
   const all = []; for (let p = 0; p < maxS; p++) tabs.filter(g => g.order.length > p).map(g => ({ id: g.order[p], s: g.st[g.order[p]], g: g.id, pos: p + 1 })).sort(cmp).forEach(e => all.push(e));
   return { tabs, M, list: all.slice(0, M), all };
@@ -1176,7 +1218,7 @@ function kingSpread(ids, sizes) {
 }
 function kingDraw(t) {
   const pl = kingPlan(t); if (!pl.ok) return null;
-  const method = t.cfg.k.method === 'serp' && t.cfg.useRank ? 'serp' : 'random';
+  const method = t.cfg.k.method === 'serp' && t.cfg.useRank && !kingTodos(t) ? 'serp' : 'random';
   const ids = method === 'serp' ? t.teams.map(x => x.id) : shuffle(t.teams.map(x => x.id));
   const groups = kingSpread(ids, pl.phases[0].sizes);
   return { groups, method, seq: [] };
@@ -1186,7 +1228,11 @@ function kingApply(t, groups, kp, info) {
   groups.forEach((ids, i) => {
     const gid = kp === 1 ? groupLetter(i) : groupLetter(kp) + groupLetter(i);
     t.groups.push({ id: gid, ids: ids.slice(), kp });
-    (KROT[ids.length] || []).forEach((p, r) => t.matches.push(mkMatch({ ph: 'Q', g: gid, rd: (kp - 1) * 10 + r + 1, pos: 0, a: { t: kid(ids[p[0][0]], ids[p[0][1]]) }, b: { t: kid(ids[p[1][0]], ids[p[1][1]]) } })));
+    /* todos com todos: rd = rodada (os jogos da mesma rodada podem ser ao mesmo tempo), pos = jogo dentro da rodada */
+    if (kp === 1 && kingTodos(t)) { kingRounds(ids.length).forEach((rd, r) => rd.forEach((p, j) => t.matches.push(mkMatch({ ph: 'Q', g: gid, rd: r + 1, pos: j, a: { t: kid(ids[p[0][0]], ids[p[0][1]]) }, b: { t: kid(ids[p[1][0]], ids[p[1][1]]) } })))); return; }
+    /* fases seguintes: rd começa em 10 × (fase − 1); depois do todos com todos (até 17 rodadas), em 100 */
+    const base = kp === 1 ? 0 : (kingTodos(t) ? 100 : 10) * (kp - 1);
+    (KROT[ids.length] || []).forEach((p, r) => t.matches.push(mkMatch({ ph: 'Q', g: gid, rd: base + r + 1, pos: 0, a: { t: kid(ids[p[0][0]], ids[p[0][1]]) }, b: { t: kid(ids[p[1][0]], ids[p[1][1]]) } })));
   });
   t.stage = 'king'; t.ko = null;
   if (kp === 1) t.draw = { method: info && info.method || 'random', at: Date.now(), seq: groups.flatMap((ids, g) => ids.map(id => ({ id, g, s: 0 }))) };
@@ -1703,7 +1749,7 @@ function normCal(c) {
   });
   return o;
 }
-function stageKey(t, m) { return m.ph === 'K' ? 'K' + (t.cfg.fmt === 'de' ? m.dp : m.rd) : m.ph === 'Q' ? 'R' + (Math.floor((m.rd - 1) / 10) + 1) : 'R' + m.rd; }
+function stageKey(t, m) { return m.ph === 'K' ? 'K' + (t.cfg.fmt === 'de' ? m.dp : m.rd) : m.ph === 'Q' ? 'R' + (kingKp(t, m.g) || (Math.floor((m.rd - 1) / 10) + 1)) : 'R' + m.rd; }
 function rrRounds(n, legs) { return n < 2 ? 0 : (n % 2 ? n : n - 1) * (legs || 1); }
 function stageList(t) {
   const c = t.cfg; const out = [];
@@ -1711,8 +1757,8 @@ function stageList(t) {
     const pl = kingPlan(t); const R = resolver(t); const cnt = new Map();
     t.matches.forEach(m => { if (m.ph !== 'Q') return; const k = stageKey(t, m); cnt.set(k, (cnt.get(k) || 0) + 1); });
     const last = pl.ok ? pl.phases.length : kingPhase(t);
-    Array.from(cnt.keys()).sort((a, b) => (+a.slice(1)) - (+b.slice(1))).forEach(k => out.push({ k, label: kingPhaseName(+k.slice(1), last), n: cnt.get(k) }));
-    if (pl.ok) pl.phases.forEach((ph, i) => { if (!cnt.has('R' + (i + 1))) out.push({ k: 'R' + (i + 1), label: kingPhaseName(i + 1, last), n: ph.games, plan: true }); });
+    Array.from(cnt.keys()).sort((a, b) => (+a.slice(1)) - (+b.slice(1))).forEach(k => out.push({ k, label: kingPhaseName(+k.slice(1), last, kingTodos(t)), n: cnt.get(k) }));
+    if (pl.ok) pl.phases.forEach((ph, i) => { if (!cnt.has('R' + (i + 1))) out.push({ k: 'R' + (i + 1), label: kingPhaseName(i + 1, last, kingTodos(t)), n: ph.games, plan: true }); });
     void R; return out;
   }
   const third = c.fmt === 'groups' ? c.g.third : c.fmt === 'se' ? c.se.third : false;
@@ -1816,7 +1862,7 @@ function liveRows(L, f) { const d = liveDerive(L, f); return d.sets.filter(s => 
 function roundName(n) { return ({ 2: 'Final', 4: 'Semifinal', 8: 'Quartas de final', 16: 'Oitavas de final', 32: '16 avos de final', 64: '32 avos de final', 128: '64 avos de final' })[n] || 'Rodada de ' + n; }
 function koRounds(t) { let mx = 0; t.matches.forEach(m => { if (m.ph === 'K' && m.br === 'W' && m.rd > mx) mx = m.rd; }); return mx; }
 function phaseLabel(t, m) {
-  if (m.ph === 'Q') return kingGroupName(t, m.g) + ' · ' + (((m.rd - 1) % 10) + 1) + 'º jogo';
+  if (m.ph === 'Q') return kingGroupName(t, m.g) + ' · ' + kingRoundNo(t, m) + (kingTodos(t) && kingKp(t, m.g) === 1 ? 'ª rodada' : 'º jogo');
   if (m.ph === 'G') return 'Grupo ' + m.g + ' · ' + m.rd + 'ª rodada';
   if (m.ph === 'RR') return m.rd + 'ª rodada';
   if (m.br === 'P3') return 'Disputa de 3º lugar';
@@ -1836,7 +1882,7 @@ function stageLabel(t, R) {
   if (isFinished(t, R)) return 'Encerrado';
   if (t.stage === 'groups') return groupsDone(t, R) ? 'Grupos encerrados' : 'Fase de grupos';
   if (t.stage === 'rr') return 'Pontos corridos';
-  if (t.stage === 'king') { const kp = kingPhase(t); const done = kingPhaseDone(t, R, kp); return kingIsFinal(t) ? 'Final' : 'Fase ' + kp + (done ? ' encerrada' : ''); }
+  if (t.stage === 'king') { const kp = kingPhase(t); const done = kingPhaseDone(t, R, kp); if (kingTodos(t) && kp === 1) return 'Todos com todos' + (done && !kingIsFinal(t) ? ' encerrado' : ''); return kingIsFinal(t) ? 'Final' : 'Fase ' + kp + (done ? ' encerrada' : ''); }
   return 'Mata-mata';
 }
 const FORMAT_LABEL = { groups: 'Grupos + mata-mata', rr: 'Pontos corridos', se: 'Mata-mata', de: 'Dupla eliminação', king: 'Rei/Rainha da Praia' };
@@ -2019,16 +2065,24 @@ function rulesTemplate(t) {
     L.push('• Se o número de classificadas não fechar a chave (4, 8, 16…), as duplas com melhor campanha passam direto para a fase seguinte.' + (bt ? ' ' + bt : ''));
   }
   if (c.fmt === 'king') {
-    const pl = kingPlan(t);
-    L.push('• Inscrição individual. Os atletas são divididos em grupos de 4 (ou de 5, quando o número de inscritos não fecha em 4).');
-    L.push('• Dentro do grupo, cada atleta joga uma vez com cada um dos outros como parceiro: grupo de 4 tem 3 jogos; grupo de 5 tem 5 jogos e cada atleta descansa em um.');
-    L.push(c.k.fin === 'direto' ? '• Os 4 melhores atletas da primeira fase vão direto para o quarteto final.' : '• Os melhores de cada fase seguem para a próxima, em novos grupos de 4, até o quarteto final.');
-    L.push('• Avançam primeiro os 1º colocados de cada grupo; se faltarem vagas, entram os melhores 2º colocados, e assim por diante.');
-    if (pl.ok && t.teams.length) L.push('• Com ' + pl.N + ' atletas: ' + pl.phases.map((ph, i) => (i === pl.phases.length - 1 ? 'final com ' + ph.n : (i ? 'fase ' + (i + 1) : '1ª fase') + ' com ' + ph.sizes.length + ' grupo' + (ph.sizes.length > 1 ? 's' : ''))).join(', ') + '.');
-    L.push('• O 1º colocado do quarteto final é ' + ({ 'Campeão': 'o campeão', 'Rainha da Praia': 'a Rainha da Praia', 'Rei da Praia': 'o Rei da Praia' })[kingTitle(t)] + '.');
+    const pl = kingPlan(t); const todos = kingTodos(t);
+    if (todos) {
+      L.push('• Inscrição individual. Todos os atletas ficam num grupo único: todos com todos.');
+      L.push('• Cada atleta joga uma vez com cada um dos outros como parceiro e enfrenta cada um deles duas vezes.');
+      if (pl.ok && t.teams.length) L.push('• Com ' + pl.N + ' atletas: ' + pl.phases[0].games + ' jogos em ' + kingRounds(pl.N).length + ' rodadas; cada atleta joga ' + (pl.N - 1) + ' vezes' + (pl.N % 4 === 1 ? ' e descansa em uma rodada' : '') + '.');
+      L.push(kingTF(t) ? '• Os 4 melhores do todos com todos fazem o quarteto final, em que cada um joga uma vez com cada um dos outros.' : '• Não há fase final: vale a classificação do grupo único.');
+      L.push('• O 1º colocado ' + (kingTF(t) ? 'do quarteto final' : 'do grupo único') + ' é ' + kingWho(t) + '.');
+    } else {
+      L.push('• Inscrição individual. Os atletas são divididos em grupos de 4 (ou de 5, quando o número de inscritos não fecha em 4).');
+      L.push('• Dentro do grupo, cada atleta joga uma vez com cada um dos outros como parceiro: grupo de 4 tem 3 jogos; grupo de 5 tem 5 jogos e cada atleta descansa em um.');
+      L.push(c.k.fin === 'direto' ? '• Os 4 melhores atletas da primeira fase vão direto para o quarteto final.' : '• Os melhores de cada fase seguem para a próxima, em novos grupos de 4, até o quarteto final.');
+      L.push('• Avançam primeiro os 1º colocados de cada grupo; se faltarem vagas, entram os melhores 2º colocados, e assim por diante.');
+      if (pl.ok && t.teams.length) L.push('• Com ' + pl.N + ' atletas: ' + pl.phases.map((ph, i) => (i === pl.phases.length - 1 ? 'final com ' + ph.n : (i ? 'fase ' + (i + 1) : '1ª fase') + ' com ' + ph.sizes.length + ' grupo' + (ph.sizes.length > 1 ? 's' : ''))).join(', ') + '.');
+      L.push('• O 1º colocado do quarteto final é ' + kingWho(t) + '.');
+    }
     L.push('', '🔸 Classificação individual');
     L.push('• Critérios, nesta ordem: número de vitórias, saldo de pontos, pontos feitos e sorteio.');
-    L.push('• Para comparar atletas de grupos diferentes, conta a média por jogo de vitórias, de saldo e de pontos feitos.');
+    if (!todos) L.push('• Para comparar atletas de grupos diferentes, conta a média por jogo de vitórias, de saldo e de pontos feitos.');
     L.push('• Em W.O., os dois atletas da dupla ausente perdem o jogo.');
   }
   if (c.fmt === 'groups' || c.fmt === 'rr') {
@@ -2713,14 +2767,14 @@ function fmtOptions(sel) { return FMT_PRESETS.map(p => '<option value="' + p.k +
 function nfInit() { if (!UI.nf) { const c = defaultCfg(); c.fmt = 'groups'; c.match = normFmt((FMT_PRESETS.find(x => x.k === 's21') || FMT_PRESETS[0]).f); UI.nf = normCfg(c); UI.nfm = 's21'; } return UI.nf; }
 function nfRulesHTML() {
   const c = nfInit();
-  if (c.fmt === 'king') return note('info', 'No Rei/Rainha da Praia a classificação é individual: vitórias, depois saldo de pontos, pontos feitos e sorteio. Não há pontuação de tabela: o quarteto final joga no mesmo formato.');
+  if (c.fmt === 'king') return note('info', 'No Rei/Rainha da Praia a classificação é individual: vitórias, depois saldo de pontos, pontos feitos e sorteio. Não há pontuação de tabela: o quarteto final joga no mesmo formato. Na aba Sorteio você escolhe entre grupos de 4 ou todos com todos.');
   if (c.fmt === 'se' || c.fmt === 'de') return '<p class="mut sm">No mata-mata não há tabela, então pontuação e critérios de desempate não se aplicam.</p>';
   return rulesEditorHTML(c);
 }
 function nfRulesDraw() { const box = document.getElementById('nf_rules'); if (box) box.innerHTML = nfRulesHTML(); }
 function viewNew() {
   const nf = nfInit();
-  const fmts = [['groups', 'Grupos + mata-mata', 'Como o Circuito Brasileiro: grupos todos contra todos e as melhores seguem para a chave.', 'table'], ['rr', 'Pontos corridos', 'Todas as duplas se enfrentam. Vence quem somar mais pontos.', 'list'], ['se', 'Mata-mata', 'Eliminatória simples: perdeu, está fora. Opção de disputa de 3º lugar.', 'bracket'], ['de', 'Dupla eliminação', 'Quem perde vai para a repescagem; só sai com duas derrotas.', 'refresh'], ['king', 'Rei/Rainha da Praia', 'Inscrição individual: em grupos de 4, cada atleta joga com todos como parceiro. Os melhores seguem até o quarteto final.', 'medal']];
+  const fmts = [['groups', 'Grupos + mata-mata', 'Como o Circuito Brasileiro: grupos todos contra todos e as melhores seguem para a chave.', 'table'], ['rr', 'Pontos corridos', 'Todas as duplas se enfrentam. Vence quem somar mais pontos.', 'list'], ['se', 'Mata-mata', 'Eliminatória simples: perdeu, está fora. Opção de disputa de 3º lugar.', 'bracket'], ['de', 'Dupla eliminação', 'Quem perde vai para a repescagem; só sai com duas derrotas.', 'refresh'], ['king', 'Rei/Rainha da Praia', 'Inscrição individual, com parceiro diferente a cada jogo. Grupos de 4 até o quarteto final, ou todos com todos.', 'medal']];
   return '<section class="hero"><div class="wrap"><div class="th-nav"><a class="gl" href="#" data-act="home" aria-label="Voltar aos campeonatos">' + ic('back') + '</a></div><h1 style="margin-top:8px">Novo campeonato</h1><p>Leva um minuto. Dá para ajustar tudo depois.</p></div></section>' +
     '<div class="wrap lift"><form class="stack" data-sub="create" style="max-width:760px;padding-bottom:110px">' +
     '<div class="card stack"><header>' + ic('edit') + '<h3>Dados</h3></header><label class="fld"><span>Nome do campeonato</span><input name="name" required maxlength="80" placeholder="Ex.: Copa Verão de Vôlei de Praia" autocomplete="off"></label>' +
@@ -3104,7 +3158,7 @@ function tabJogos(t, R) {
     if (man && m.ph !== 'K') return t.cfg.fmt === 'groups' ? 'Fase de grupos · ordem escolhida' : 'Jogos · ordem escolhida';
     if (m.ph === 'K') return chave ? (t.cfg.fmt === 'groups' ? 'Mata-mata · seguindo a chave' : 'Seguindo a chave') : phaseLabel(t, m);
     if (m.ph === 'G') return chave ? 'Grupo ' + m.g : m.rd + 'ª rodada';
-    if (m.ph === 'Q') { const kp = Math.floor((m.rd - 1) / 10) + 1; const last = (kingPlan(t).phases || []).length || kingPhase(t); return kingPhaseName(kp, last) + ' · ' + (((m.rd - 1) % 10) + 1) + 'ª rodada'; }
+    if (m.ph === 'Q') { const kp = kingKp(t, m.g) || (Math.floor((m.rd - 1) / 10) + 1); const last = (kingPlan(t).phases || []).length || kingPhase(t); return kingPhaseName(kp, last, kingTodos(t)) + ' · ' + kingRoundNo(t, m) + 'ª rodada'; }
     return m.rd + 'ª rodada';
   };
   const lblOf = m => multi || (man && m.ph !== 'K') ? phaseLabel(t, m) : m.ph === 'G' ? (chave ? m.rd + 'ª rodada' : 'Grupo ' + m.g) : m.ph === 'Q' ? kingGroupName(t, m.g) : m.ph === 'K' ? (chave ? phaseLabel(t, m) : '') : '';
@@ -3177,13 +3231,20 @@ function kingGroupsHTML(t, R, tm, kp) {
 function kingPhasesHTML(t, R, tm, open) {
   const cur = kingPhase(t); const last = (kingPlan(t).phases || []).length || cur; let h = '';
   for (let kp = cur; kp >= 1; kp--) {
-    const title = esc(kingPhaseName(kp, last));
+    const title = esc(kingPhaseName(kp, last, kingTodos(t)));
     h += kp === cur || open ? '<h3 class="kph">' + title + '</h3>' + kingGroupsHTML(t, R, tm, kp) : '<details class="rule" style="margin-top:12px"><summary>' + title + '</summary><div class="rule-b">' + kingGroupsHTML(t, R, tm, kp) + '</div></details>';
   }
-  return h + '<p class="tnote">Classificação individual: vitórias, depois saldo de pontos, pontos feitos e sorteio. Entre grupos diferentes vale a média por jogo.</p>';
+  return h + '<p class="tnote">Classificação individual: vitórias, depois saldo de pontos, pontos feitos e sorteio.' + (kingTodos(t) ? '' : ' Entre grupos diferentes vale a média por jogo.') + '</p>';
 }
 function kingPlanNote(t) {
-  const pl = kingPlan(t); if (!pl.ok || pl.phases.length < 2) return pl.ok ? note('info', 'Com ' + pl.N + ' atletas há um grupo só: ' + (pl.N === 4 ? '3 jogos' : '5 jogos, com um descanso para cada') + '. Quem somar mais vitórias é ' + (kingTitle(t) === 'Rainha da Praia' ? 'a Rainha' : 'o ' + (kingTitle(t) === 'Campeão' ? 'campeão' : 'Rei')) + ' da Praia.') : '';
+  const pl = kingPlan(t);
+  if (pl.ok && kingTodos(t)) {
+    const n = pl.N;
+    const a = '<b>Todos com todos:</b> ' + pl.phases[0].games + ' jogos em ' + kingRounds(n).length + ' rodadas. Cada atleta joga ' + (n - 1) + ' vezes, uma com cada parceiro' + (n % 4 === 1 ? ', e descansa em uma rodada' : '') + '; enfrenta cada um dos outros 2 vezes.';
+    const b = pl.phases.length > 1 ? '<br><b>Final:</b> os 4 melhores fazem o quarteto final, 3 jogos.' : '<br>Sem fase final: quem somar mais vitórias é ' + kingWho(t) + '.';
+    return '<div style="height:12px"></div>' + note('info', a + b);
+  }
+  if (!pl.ok || pl.phases.length < 2) return pl.ok ? note('info', 'Com ' + pl.N + ' atletas há um grupo só: ' + (pl.N === 4 ? '3 jogos' : '5 jogos, com um descanso para cada') + '. Quem somar mais vitórias é ' + kingWho(t) + '.') : '';
   const lines = pl.phases.map((ph, i) => (i === pl.phases.length - 1 ? '<b>Final:</b> quarteto, 3 jogos' : '<b>' + (i ? 'Fase ' + (i + 1) : '1ª fase') + ':</b> ' + ph.sizes.length + ' grupos (' + Array.from(new Set(ph.sizes)).sort((a, b) => b - a).join(' ou ') + ' atletas), ' + ph.games + ' jogos') + (pl.phases[i + 1] ? ' → seguem ' + pl.phases[i + 1].n : ''));
   return '<div style="height:12px"></div>' + note('info', lines.join('<br>'));
 }
@@ -3191,8 +3252,8 @@ function kingNextCard(t, R) {
   if (!canEdit() || !t.groups.length) return '';
   const kp = kingPhase(t); let h = '';
   /* resultado de uma fase antiga mudou depois de gerar a seguinte */
-  for (let p = 1; p < kp; p++) { const want = kingQualified(t, R, p).list.map(e => e.id).sort().join(','); const got = t.groups.filter(g => g.kp === p + 1).flatMap(g => g.ids).sort().join(','); if (want !== got) { h += note('warn', 'Um resultado da ' + esc(kingPhaseName(p, 99).toLowerCase()) + ' mudou e agora outros atletas deveriam ter avançado. <button class="btn soft sm" data-act="kingRedo" data-p="' + p + '" style="margin-top:8px">Refazer a ' + esc(kingPhaseName(p + 1, kingPlan(t).phases.length).toLowerCase()) + '</button>') + '<div style="height:12px"></div>'; break; } }
-  if (!kingIsFinal(t) && kingPhaseDone(t, R, kp)) { const q = kingQualified(t, R, kp); const nx = kingPlan(t).phases.length === kp + 1 ? 'o quarteto final' : 'a fase ' + (kp + 1); h += '<div class="card stack sumcard" style="margin-bottom:14px"><header>' + ic('users') + '<h3>' + esc(kingPhaseName(kp, 99)) + ' encerrada</h3></header><p>Seguem para ' + nx + ': ' + q.list.map(e => tn(t, e.id)).join(', ') + '.</p><div class="row"><button class="btn sun" data-act="kingNext">' + ic('next') + 'Gerar ' + nx + '</button></div></div>'; }
+  for (let p = 1; p < kp; p++) { const want = kingQualified(t, R, p).list.map(e => e.id).sort().join(','); const got = t.groups.filter(g => g.kp === p + 1).flatMap(g => g.ids).sort().join(','); if (want !== got) { h += note('warn', 'Um resultado ' + esc(kingPhaseDa(t, p, 99)) + ' mudou e agora outros atletas deveriam ter avançado. <button class="btn soft sm" data-act="kingRedo" data-p="' + p + '" style="margin-top:8px">Refazer a ' + esc(kingPhaseName(p + 1, kingPlan(t).phases.length).toLowerCase()) + '</button>') + '<div style="height:12px"></div>'; break; } }
+  if (!kingIsFinal(t) && kingPhaseDone(t, R, kp)) { const q = kingQualified(t, R, kp); const nx = kingPlan(t).phases.length === kp + 1 ? 'o quarteto final' : 'a fase ' + (kp + 1); h += '<div class="card stack sumcard" style="margin-bottom:14px"><header>' + ic('users') + '<h3>' + esc(kingTodos(t) && kp === 1 ? 'Todos com todos encerrado' : kingPhaseName(kp, 99) + ' encerrada') + '</h3></header><p>Seguem para ' + nx + ': ' + q.list.map(e => tn(t, e.id)).join(', ') + '.</p><div class="row"><button class="btn sun" data-act="kingNext">' + ic('next') + 'Gerar ' + nx + '</button></div></div>'; }
   return h;
 }
 function tabClass(t, R) {
@@ -3303,7 +3364,8 @@ function tabChave(t, R) {
 function planText(t) {
   const pl = planInfo(t); if (!pl.ok) return note('warn', esc(pl.msg));
   let s = pl.N + ' ' + unitP(t);
-  if (isK(t)) s += ' · ' + pl.phases.map((ph, i) => i === pl.phases.length - 1 ? (pl.phases.length === 1 ? 'grupo único de ' + ph.n : 'quarteto final') : ph.sizes.length + ' grupo' + (ph.sizes.length > 1 ? 's' : '') + (i ? '' : ' de ' + Array.from(new Set(ph.sizes)).sort((a, b) => b - a).join(' ou '))).join(' → ');
+  if (isK(t) && kingTodos(t)) s += ' · todos com todos' + (pl.phases.length > 1 ? ' → quarteto final' : '');
+  else if (isK(t)) s += ' · ' + pl.phases.map((ph, i) => i === pl.phases.length - 1 ? (pl.phases.length === 1 ? 'grupo único de ' + ph.n : 'quarteto final') : ph.sizes.length + ' grupo' + (ph.sizes.length > 1 ? 's' : '') + (i ? '' : ' de ' + Array.from(new Set(ph.sizes)).sort((a, b) => b - a).join(' ou '))).join(' → ');
   else if (t.cfg.fmt === 'groups') s += ' em ' + pl.groups.length + ' grupo(s) de ' + Array.from(new Set(pl.groups)).sort((a, b) => b - a).join(' ou ') + ' · ' + pl.K + (t.cfg.g.geral ? ' melhores na classificação geral' : ' classificadas') + ' → ' + roundName(pl.P).toLowerCase() + (pl.byes ? ' (' + pl.byes + ' direto para ' + (pl.P === 4 ? 'a final' : pl.P === 8 ? 'a semifinal' : pl.P === 16 ? 'as quartas' : 'a fase seguinte') + ')' : '');
   else if (t.cfg.fmt === 'se') s += ' · chave de ' + pl.P + (pl.P > pl.N ? ' (' + (pl.P - pl.N) + ' avançam direto)' : '');
   else if (t.cfg.fmt === 'de') s += ' · chave de ' + pl.P + ' com repescagem';
@@ -3361,11 +3423,14 @@ function drawConfig(t) {
   const methods = [['random', 'Sorteio aleatório'], ['pots', 'Cabeças de chave escolhidas + sorteio'], ['serp', 'Por ranking, em serpentina (CBV/FIVB)' + (rk ? '' : ' (ative o ranking)'), !rk]];
   let h = '<div class="card stack"><header>' + ic('shuffle') + '<h3>Como vai ser o sorteio</h3></header>';
   if (isK(t)) {
+    const todos = c.k.mode === 'todos';
     h += '<p class="mut sm">' + esc(FORMAT_HELP.king) + '</p><div class="grid2">' +
+      '<label class="fld"><span>Formato</span>' + sel('k.mode', [['grupos', 'Grupos de 4 → quarteto final'], ['todos', 'Todos com todos (grupo único)']], c.k.mode) + '</label>' +
       '<label class="fld"><span>Título do campeão</span>' + sel('k.title', [['rei', 'Rei da Praia'], ['rainha', 'Rainha da Praia'], ['neutro', 'Campeão / Campeã']], c.k.title) + '</label>' +
-      '<label class="fld"><span>Depois da 1ª fase</span>' + sel('k.fin', [['fases', 'Novas fases em grupos de 4 até o quarteto final'], ['direto', 'Os 4 melhores vão direto para o quarteto final']], c.k.fin) + '</label>' +
-      '<label class="fld"><span>Método</span>' + sel('k.method', [['random', 'Sorteio aleatório'], ['serp', 'Por ranking, em serpentina' + (rk ? '' : ' (ative o ranking)'), !rk]], c.k.method === 'serp' && rk ? 'serp' : 'random') + '</label></div>' +
-      tog('useRank', rk, 'Usar a ordem da lista de atletas como ranking (serpentina)');
+      (todos ? '<label class="fld"><span>Depois do todos com todos</span>' + sel('k.tf', [['tab', 'A classificação decide (sem final)'], ['final', 'Os 4 melhores fazem o quarteto final']], c.k.tf) + '</label>' :
+        '<label class="fld"><span>Depois da 1ª fase</span>' + sel('k.fin', [['fases', 'Novas fases em grupos de 4 até o quarteto final'], ['direto', 'Os 4 melhores vão direto para o quarteto final']], c.k.fin) + '</label>' +
+        '<label class="fld"><span>Método</span>' + sel('k.method', [['random', 'Sorteio aleatório'], ['serp', 'Por ranking, em serpentina' + (rk ? '' : ' (ative o ranking)'), !rk]], c.k.method === 'serp' && rk ? 'serp' : 'random') + '</label>') + '</div>' +
+      (todos ? '' : tog('useRank', rk, 'Usar a ordem da lista de atletas como ranking (serpentina)'));
     h += '</div><div style="height:14px"></div>' + planText(t) + kingPlanNote(t);
   }
   else if (c.fmt === 'groups') {
@@ -3430,7 +3495,7 @@ function boardHTML(t, d, o) {
     const btn = o.swap && !o.empty;
     return '<' + (btn ? 'button type="button" data-act="swap"' : 'div') + ' class="slot' + (filled || isBye ? ' fill' : '') + (isBye ? ' bye' : '') + (o.sel === key ? ' sel' : '') + '" data-slot="' + key + '">' + inner + '</' + (btn ? 'button' : 'div') + '>';
   };
-  if (d.kind === 'groups') return '<div class="dg">' + d.groups.map((g, gi) => '<div class="dgc"><h4><b>' + groupLetter(gi) + '</b>Grupo ' + groupLetter(gi) + '</h4>' + g.map((id, k) => slot('g' + gi + '-' + k, id)).join('') + '</div>').join('') + '</div>';
+  if (d.kind === 'groups') { const one = isK(t) && kingTodos(t) && d.groups.length === 1; return '<div class="dg">' + d.groups.map((g, gi) => '<div class="dgc"><h4><b>' + groupLetter(gi) + '</b>' + (one ? 'Grupo único' : 'Grupo ' + groupLetter(gi)) + '</h4>' + (one ? '<p class="mut sm">Todos jogam com todos. A ordem só muda em que rodada cada parceria acontece.</p>' : '') + g.map((id, k) => slot('g' + gi + '-' + k, id)).join('') + '</div>').join('') + '</div>'; }
   if (d.kind === 'bracket') { let h = '<div class="pairs">'; for (let i = 0; i < d.slots.length; i += 2) h += '<div class="pair"><div class="mut sm b">' + (t.cfg.fmt === 'de' ? 'Chave principal · ' : '') + '1ª rodada · confronto ' + (i / 2 + 1) + '</div>' + slot('s' + i, d.slots[i]) + '<div class="vs">x</div>' + slot('s' + (i + 1), d.slots[i + 1]) + '</div>'; return h + '</div>'; }
   return '<div class="dgc"><h4>Ordem sorteada</h4><p class="mut sm">Define os confrontos de cada rodada.</p>' + d.order.map((id, i) => slot('o' + i, id, '<span class="seed">' + (i + 1) + '</span>')).join('') + '</div>';
 }
@@ -3509,7 +3574,7 @@ const FORMAT_HELP = {
   rr: 'Todas as duplas se enfrentam. Campeã é quem somar mais pontos na tabela ao final.',
   se: 'Mata-mata direto: quem perde é eliminada e quem vence avança até a final.',
   de: 'Cada dupla só é eliminada depois de perder duas vezes: quem perde na chave principal vai para a repescagem e ainda pode chegar à final.',
-  king: 'Inscrição individual. Em grupos de 4 (ou 5), cada atleta joga uma vez com cada um dos outros como parceiro. Classifica por vitórias e saldo de pontos; os melhores seguem até o quarteto final, que decide o Rei ou a Rainha da Praia.'
+  king: 'Inscrição individual, com parceiro diferente a cada jogo: cada atleta joga uma vez com cada um dos outros do seu grupo. Em grupos de 4 (ou 5), os melhores seguem até o quarteto final; no todos com todos, todos ficam num grupo único. Classifica por vitórias e saldo de pontos.'
 };
 function fmtHelp(f) {
   f = normFmt(f);
@@ -3530,10 +3595,18 @@ function formatKV(t) {
   }
   if (c.fmt === 'king') {
     const pl = kingPlan(t);
-    kv.push(['Grupos', 'Grupos de 4 (ou 5, quando o número de inscritos não fecha em 4); cada atleta joga uma vez com cada parceiro', 'Grupo de 4: 3 jogos por atleta. Grupo de 5: 4 jogos por atleta, com um descanso.']);
-    kv.push(['Fases', pl.ok ? pl.phases.map((ph, i) => i === pl.phases.length - 1 ? (pl.phases.length === 1 ? 'grupo único' : 'quarteto final') : (i ? 'fase ' + (i + 1) : '1ª fase') + ' com ' + ph.sizes.length + ' grupos').join(' → ') : 'Definidas no sorteio, conforme o número de inscritos', 'Seguem primeiro os 1º colocados de cada grupo; se faltarem vagas, os melhores 2º colocados, e assim por diante.']);
-    kv.push(['Classificação', 'Vitórias, saldo de pontos, pontos feitos e sorteio', 'Entre grupos diferentes vale a média por jogo, porque grupos de 5 têm um jogo a mais.']);
-    kv.push(['Campeão', kingTitle(t) + ': 1º colocado do quarteto final', '']);
+    if (kingTodos(t)) {
+      const fin = kingTF(t);
+      kv.push(['Grupos', 'Todos com todos, num grupo único; cada atleta joga uma vez com cada parceiro', pl.ok ? pl.phases[0].games + ' jogos em ' + kingRounds(pl.N).length + ' rodadas; cada atleta joga ' + (pl.N - 1) + ' vezes' + (pl.N % 4 === 1 ? ' e descansa em uma rodada' : '') + ' e enfrenta cada um dos outros 2 vezes.' : 'Funciona com 4, 5, 8, 9, 12, 13, 16 ou 17 atletas.']);
+      kv.push(['Fases', fin ? 'todos com todos → quarteto final' : 'grupo único', fin ? 'Os 4 melhores do todos com todos fazem o quarteto final.' : 'Sem fase final: vale a classificação do grupo único.']);
+      kv.push(['Classificação', 'Vitórias, saldo de pontos, pontos feitos e sorteio', 'Todos jogam o mesmo número de jogos.']);
+      kv.push(['Campeão', kingTitle(t) + ': 1º colocado ' + (fin ? 'do quarteto final' : 'do grupo único'), '']);
+    } else {
+      kv.push(['Grupos', 'Grupos de 4 (ou 5, quando o número de inscritos não fecha em 4); cada atleta joga uma vez com cada parceiro', 'Grupo de 4: 3 jogos por atleta. Grupo de 5: 4 jogos por atleta, com um descanso.']);
+      kv.push(['Fases', pl.ok ? pl.phases.map((ph, i) => i === pl.phases.length - 1 ? (pl.phases.length === 1 ? 'grupo único' : 'quarteto final') : (i ? 'fase ' + (i + 1) : '1ª fase') + ' com ' + ph.sizes.length + ' grupos').join(' → ') : 'Definidas no sorteio, conforme o número de inscritos', 'Seguem primeiro os 1º colocados de cada grupo; se faltarem vagas, os melhores 2º colocados, e assim por diante.']);
+      kv.push(['Classificação', 'Vitórias, saldo de pontos, pontos feitos e sorteio', 'Entre grupos diferentes vale a média por jogo, porque grupos de 5 têm um jogo a mais.']);
+      kv.push(['Campeão', kingTitle(t) + ': 1º colocado do quarteto final', '']);
+    }
   }
   if (c.fmt === 'rr') kv.push(['Turnos', c.rr.legs === 2 ? 'Turno e returno' : 'Turno único', c.rr.legs === 2 ? 'Cada dupla enfrenta as outras duas vezes.' : 'Cada dupla enfrenta as outras uma vez.']);
   if (c.fmt === 'se') kv.push(['Chave', 'Eliminatória simples ' + (c.se.third ? 'com' : 'sem') + ' disputa de 3º lugar', 'Se o número de duplas não fechar a chave, as mais bem posicionadas avançam direto para a 2ª rodada.']);
@@ -5018,7 +5091,7 @@ ACT.kingUndo = async () => {
 ACT.kingRedo = async el => {
   const t = curT(); if (!t || !canEdit() || t.cfg.fmt !== 'king') return; const p = +el.dataset.p;
   const later = t.matches.filter(m => m.ph === 'Q' && kingKp(t, m.g) > p); const n = later.filter(m => m.res).length;
-  if (!(await ask('Refazer as fases seguintes?', 'A classificação da ' + kingPhaseName(p, 99).toLowerCase() + ' mudou. As fases seguintes serão montadas de novo' + (n ? ' e ' + n + ' resultado(s) serão apagados' : '') + '.', 'Refazer', true))) return;
+  if (!(await ask('Refazer as fases seguintes?', 'A classificação ' + kingPhaseDa(t, p, 99) + ' mudou. As fases seguintes serão montadas de novo' + (n ? ' e ' + n + ' resultado(s) serão apagados' : '') + '.', 'Refazer', true))) return;
   backup(t, 'Antes de refazer as fases', true); clearLive(t, later.map(m => m.id));
   while (kingPhase(t) > p) kingUndo(t);
   kingAdvance(t, resolver(t)); persist(t, 'Fases refeitas', true); toast('Fases refeitas com a classificação atual', 'ok'); render();
