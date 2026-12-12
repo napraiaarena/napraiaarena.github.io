@@ -797,6 +797,7 @@ function normCfg(c) {
     const seen = new Set(); const list = (Array.isArray(tg.list) ? tg.list : []).filter(x => x && XKEYS.indexOf(x.k) >= 0 && !seen.has(x.k) && seen.add(x.k)).map(x => ({ k: x.k }));
     o.tbg = list.length ? { preset: 'custom', list } : { preset: 'auto', list: [] };
   } else o.tbg = { preset: 'auto', list: [] };
+  o.gord = Array.isArray(c.gord) ? Array.from(new Set(c.gord.filter(x => typeof x === 'string' && /^[A-Z]{1,2}$/.test(x)))).slice(0, 60) : [];
   o.woAvg = !!c.woAvg; o.retLoss = c.retLoss !== false; o.useRank = !!c.useRank; o.order = c.order === 'chave' ? 'chave' : 'fase';
   o.live = { tto: !(c.live && c.live.tto === false) };
   const s = c.sched || {};
@@ -860,7 +861,7 @@ function normT(raw) {
     bkn: clampInt(r.bkn, 0, 1e9, 0), bkAt: Number(r.bkAt) || 0, rev: clampInt(r.rev, 0, 1e12, 0),
     createdAt: Number(r.createdAt) || Date.now(), updatedAt: Number(r.updatedAt) || 0, sample: !!r.sample, pub: !r.sample && r.pub !== false,
     rules: { text: str(r.rules && r.rules.text, 20000), official: !(r.rules && r.rules.official === false) },
-    cal: normCal(r.cal), dayh: normDayH(r.dayh), vis: normVis(r.vis),
+    cal: normCal(r.cal), dayh: normDayH(r.dayh), vis: normVis(r.vis), ord: Array.isArray(r.ord) ? r.ord.filter(s => typeof s === 'string' && s.length <= 40).slice(0, 3000) : [],
     eds: Array.isArray(r.eds) ? Array.from(new Set(r.eds.map(String).filter(x => /^[A-Za-z0-9_-]{6,64}$/.test(x)))).slice(0, 30) : []
   };
   const seen = new Set();
@@ -1206,7 +1207,7 @@ function kingUndo(t) {
   t.groups = t.groups.filter(g => !gids.has(g.id)); t.matches = t.matches.filter(m => !(m.ph === 'Q' && gids.has(m.g)));
   afterStructure(t); return true;
 }
-function resetDraw(t) { t.groups = []; t.matches = []; t.stage = 'setup'; t.draw = null; t.ko = null; }
+function resetDraw(t) { t.groups = []; t.matches = []; t.stage = 'setup'; t.draw = null; t.ko = null; t.ord = []; }
 
 /* ---------- Resolução de jogos ---------- */
 /* 'final' (final e grande final), 'semi' (semifinais e 3º lugar) ou '' (demais jogos do mata-mata) */
@@ -1313,9 +1314,25 @@ function koChaveOrder(t, ko) {
   ko.slice().sort((a, b) => a.dp - b.dp || a.rd - b.rd || a.pos - b.pos).forEach(m => { if (!seen.has(m.id)) { seen.add(m.id); out.push(m); } });
   return out;
 }
+/* Ordem dos grupos: o grupo escolhido para começar vem primeiro (Ajustes, Jogos ou Programação) */
+function groupRank(t) {
+  const ids = (t.groups || []).map(g => g.id); const pref = ((t.cfg && t.cfg.gord) || []).filter(id => ids.indexOf(id) >= 0);
+  const order = pref.concat(ids.filter(id => pref.indexOf(id) < 0)); return new Map(order.map((id, i) => [id, i]));
+}
+function groupFirst(t) { const r = groupRank(t); let best = null, bi = 1e9; r.forEach((i, id) => { if (i < bi) { bi = i; best = id; } }); return best; }
+function setGroupFirst(t, gid) { const ids = (t.groups || []).map(g => g.id); if (ids.indexOf(gid) < 0) return false; t.cfg.gord = [gid].concat(ids.filter(id => id !== gid)); t.ord = []; numberMatches(t); return true; }
+/* Ordem manual dos jogos (fora do mata-mata): o organizador escolhe quem joga antes */
+function moveMatch(t, id, dir) {
+  const L = playOrder(t).filter(m => m.ph !== 'K'); const i = L.findIndex(m => m.id === id); if (i < 0) return false;
+  const multi = !!(t.cfg && t.cfg.multi); const j = i + (dir < 0 ? -1 : 1);
+  if (j < 0 || j >= L.length) return false;
+  if (multi && matchDate(t, L[i]) !== matchDate(t, L[j])) return false;
+  const a = L[i]; L[i] = L[j]; L[j] = a; t.ord = L.map(m => m.id); numberMatches(t); return true;
+}
+function resetMatchOrder(t) { t.ord = []; numberMatches(t); }
 function playOrder(t) {
   const chave = !!(t.cfg && t.cfg.order === 'chave');
-  const gi = new Map((t.groups || []).map((g, i) => [g.id, i]));
+  const gi = groupRank(t);
   const br = { W: 0, L: 1, P3: 2, GF: 3, GF2: 4 };
   const koRank = new Map();
   if (chave) koChaveOrder(t, t.matches.filter(m => m.ph === 'K')).forEach((m, i) => koRank.set(m.id, i));
@@ -1327,7 +1344,12 @@ function playOrder(t) {
     return chave && m.ph === 'G' ? [0, g, m.rd, m.pos, 0] : [0, m.rd, g, m.pos, 0];
   };
   const key = m => [day(m)].concat(key0(m));
-  return t.matches.slice().sort((x, y) => { const a = key(x), b = key(y); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; });
+  const cmp = (k) => (x, y) => { const a = k(x), b = k(y); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
+  const out = t.matches.slice().sort(cmp(key));
+  const ord = Array.isArray(t.ord) && t.ord.length ? new Map(t.ord.map((id, i) => [id, i])) : null;
+  if (!ord) return out;
+  const bi = new Map(out.map((m, i) => [m.id, i]));
+  return out.sort(cmp(m => [day(m), m.ph === 'K' ? 1 : 0, m.ph === 'K' ? bi.get(m.id) : (ord.has(m.id) ? ord.get(m.id) : 1e6 + bi.get(m.id))]));
 }
 function setOrder(t, order) { t.cfg.order = order === 'chave' ? 'chave' : 'fase'; numberMatches(t); }
 function numberMatches(t) {
@@ -1625,7 +1647,7 @@ function autoSchedule(t, opt) {
   const courts = clampInt(opt.courts, 1, 40, 2), dur = clampInt(opt.dur, 5, 300, 40), start = parseHM(opt.start);
   if (start === null) return -1;
   const rest = opt.rest !== false, chave = t.cfg.order === 'chave', multi = !!t.cfg.multi;
-  const gi = new Map((t.groups || []).map((g, i) => [g.id, i]));
+  const gi = groupRank(t);
   const order = playOrder(t);
   /* Em vários dias, cada data tem sua própria grade, começando no horário da rodada (ou no horário geral). */
   const dateOf = m => multi ? matchDate(t, m) : '';
@@ -3015,14 +3037,33 @@ function noMatches(t) {
 }
 function orderText(t) {
   const ch = t.cfg.order === 'chave';
+  if (t.cfg.fmt === 'groups' && t.groups.length > 1) { const r = groupRank(t); const o = t.groups.map(g => g.id).sort((a, b) => r.get(a) - r.get(b)); return ch ? 'Grupo a grupo: todos os jogos do Grupo ' + o[0] + ', depois os do ' + o[1] + (o.length > 2 ? ', e assim por diante' : '') + '. Na programação, cada grupo fica na sua quadra. No mata-mata, os jogos seguem o caminho da chave.' : 'Rodada a rodada: a 1ª rodada de todos os grupos (começando pelo Grupo ' + o[0] + '), depois a 2ª, e assim por diante. No mata-mata, uma fase inteira antes da próxima.'; }
   if (t.cfg.fmt === 'groups') return ch ? 'Grupo a grupo: todos os jogos do Grupo A, depois os do B, e assim por diante. Na programação, cada grupo fica na sua quadra. No mata-mata, os jogos seguem o caminho da chave.' : 'Rodada a rodada: a 1ª rodada de todos os grupos, depois a 2ª, e assim por diante. No mata-mata, uma fase inteira antes da seguinte.';
   return ch ? 'Seguindo a chave: um lado da chave avança até a semifinal antes do outro, e a final fica por último.' : 'Fase a fase: todos os jogos de uma rodada antes da seguinte.';
 }
+function manualOrder(t) { if (!Array.isArray(t.ord) || !t.ord.length) return false; const ids = new Set(t.matches.filter(m => m.ph !== 'K').map(m => m.id)); return t.ord.some(id => ids.has(id)); }
+function groupFirstSel(t, id) {
+  if (t.cfg.fmt !== 'groups' || t.groups.length < 2) return '';
+  const r = groupRank(t); const ord = t.groups.map(g => g.id).sort((a, b) => r.get(a) - r.get(b));
+  return '<label class="fld"><span>Grupo que começa</span><select id="' + (id || 'c_gfirst') + '" data-ch="gfirst">' + t.groups.map(g => '<option value="' + g.id + '"' + (g.id === ord[0] ? ' selected' : '') + '>Grupo ' + esc(g.id) + '</option>').join('') + '</select></label>' + (t.groups.length > 2 ? '<p class="mut sm">Ordem dos grupos: ' + ord.map(x => 'Grupo ' + esc(x)).join(' → ') + '</p>' : '');
+}
 function orderBox(t) {
-  const ch = t.cfg.order === 'chave';
-  return '<div class="ordbox"><div class="lbl">' + ic('sort') + 'Ordem dos jogos</div><div class="seg" role="radiogroup" aria-label="Ordem dos jogos">' +
-    [['fase', 'Por fase'], ['chave', 'Seguindo as chaves']].map(x => { const on = (x[0] === 'chave') === ch; return '<button type="button" role="radio" aria-checked="' + on + '" class="' + (on ? 'on' : '') + '" data-act="order" data-k="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
-    '</div><p class="mut sm">' + esc(orderText(t)) + '</p></div>';
+  const ch = t.cfg.order === 'chave'; const hasSeg = t.cfg.fmt !== 'rr' && !isK(t); const man = manualOrder(t);
+  return '<div class="ordbox"><div class="lbl">' + ic('sort') + 'Ordem dos jogos</div>' +
+    (hasSeg ? '<div class="seg" role="radiogroup" aria-label="Ordem dos jogos">' + [['fase', 'Por fase'], ['chave', 'Seguindo as chaves']].map(x => { const on = (x[0] === 'chave') === ch; return '<button type="button" role="radio" aria-checked="' + on + '" class="' + (on ? 'on' : '') + '" data-act="order" data-k="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><p class="mut sm">' + esc(orderText(t)) + '</p>' : '') +
+    groupFirstSel(t) +
+    (man ? '<p class="mut sm"><b>Ordem escolhida por você.</b> O primeiro jogo é o J1.</p>' : '') +
+    '<div class="row"><button type="button" class="btn ghost sm" data-act="reord">' + ic('sort') + 'Escolher quem joga primeiro</button>' + (man ? '<button type="button" class="btn ghost sm" data-act="ordReset">Voltar à ordem automática</button>' : '') + '</div></div>';
+}
+/* Ordem manual: lista simples com setas para subir ou descer cada jogo */
+function reorderHTML(t, R, tm) {
+  const L = playOrder(t).filter(m => m.ph !== 'K' && R.state(m) !== 'bye' && R.state(m) !== 'void'); const multi = !!t.cfg.multi;
+  let h = '<div class="card stack"><header>' + ic('sort') + '<h3>Quem joga primeiro</h3><span class="sp"></span><button type="button" class="btn sun sm" data-act="reord">' + ic('check') + 'Concluir</button></header>' +
+    '<p class="mut sm">Use as setas para subir ou descer cada jogo. A numeração (J1, J2…) e a Programação seguem esta ordem.' + (multi ? ' Cada jogo só troca de lugar com outro do mesmo dia.' : '') + '</p>' + groupFirstSel(t, 'c_gfirst2') + '<div class="list ordl">';
+  L.forEach((m, i) => { const p = R.part(m); const done = R.state(m) === 'done';
+    h += '<div class="li"><span class="seed">' + m.n + '</span><span class="nm"><span class="mut sm">' + esc(phaseLabel(t, m)) + (done ? ' · encerrado' : '') + '</span><br>' + tn(t, p[0], tm) + ' <span class="mut">x</span> ' + tn(t, p[1], tm) + '</span>' +
+      '<button type="button" class="btn ghost icon sm" data-act="mvMatch" data-id="' + m.id + '" data-d="-1" aria-label="Jogar antes"' + (i === 0 ? ' disabled' : '') + '>' + ic('up') + '</button><button type="button" class="ib" data-act="mvMatch" data-id="' + m.id + '" data-d="1" aria-label="Jogar depois"' + (i === L.length - 1 ? ' disabled' : '') + '>' + ic('down') + '</button></div>'; });
+  return h + '</div>' + (manualOrder(t) ? '<div class="row"><button type="button" class="btn ghost" data-act="ordReset">' + ic('refresh') + 'Voltar à ordem automática</button></div>' : '') + '</div>';
 }
 function tabJogos(t, R) {
   if (!t.matches.length) return tabHead('Jogos') + noMatches(t);
@@ -3045,7 +3086,9 @@ function tabJogos(t, R) {
     return true;
   });
   let h = tabHead('Jogos', canEdit() ? (t.cfg.multi ? '<button class="btn ghost sm" data-act="daysPick">' + ic('cal') + 'Datas</button>' : '') + '<button class="btn ghost sm" data-act="schedule">' + ic('clock') + 'Programação</button><button class="btn ghost sm icon" data-act="share" data-k="prox" aria-label="Próximos jogos para o WhatsApp" title="Próximos jogos para o WhatsApp">' + ic('msg') + '</button>' : '<button class="btn ghost sm" data-act="share" data-k="prox">' + ic('msg') + 'WhatsApp</button>', list.length);
-  if (canEdit() && t.cfg.fmt !== 'rr' && !isK(t)) h += orderBox(t);
+  if (canEdit() && UI.reord === t.id) return h + reorderHTML(t, R, tm);
+  if (canEdit() && t.matches.some(m => m.ph !== 'K')) h += orderBox(t);
+  else if (canEdit() && t.cfg.fmt !== 'rr' && !isK(t)) h += orderBox(t);
   h += '<div class="filters"><div class="search">' + ic('search') + '<input id="q" type="search" placeholder="' + (isK(t) ? 'Buscar atleta ou número do jogo' : 'Buscar dupla ou número do jogo') + '" value="' + esc(UI.f.q) + '" data-in="q" aria-label="Buscar dupla ou jogo"></div>' +
     (phs.length > 2 ? '<div class="chips" data-keep="chips1">' + phs.map(x => '<button type="button" class="chipb' + (UI.f.ph === x[0] ? ' on' : '') + '" data-act="fph" data-k="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '') +
     '<div class="chips" data-keep="chips2">' + sts.map(x => '<button type="button" class="chipb' + (UI.f.st === x[0] ? ' on' : '') + '" data-act="fst" data-k="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>';
@@ -3055,14 +3098,16 @@ function tabJogos(t, R) {
   const DP = multi ? dayPlan(t) : []; const dpm = new Map(DP.map(x => [x.d, x]));
   if (multi && canEdit()) { const nd = dpm.get(''); if (nd && nd.n) h += note('warn', nd.n + ' jogo(s) sem data. Toque em <b>Datas</b> para escolher o dia de cada jogo ou de rodadas inteiras.') + '<div style="height:14px"></div>'; }
   const dayHead = d => { if (!d) return 'Sem data definida'; const x = dpm.get(d); const lb = dateDay(d); return lb.charAt(0).toUpperCase() + lb.slice(1) + (x && x.h ? ' · ' + x.h : '') + (x && x.labels.length ? ' · ' + x.labels.join(', ') : ''); };
+  const man = manualOrder(t);
   const secOf = m => {
     if (multi) return dayHead(matchDate(t, m));
+    if (man && m.ph !== 'K') return t.cfg.fmt === 'groups' ? 'Fase de grupos · ordem escolhida' : 'Jogos · ordem escolhida';
     if (m.ph === 'K') return chave ? (t.cfg.fmt === 'groups' ? 'Mata-mata · seguindo a chave' : 'Seguindo a chave') : phaseLabel(t, m);
     if (m.ph === 'G') return chave ? 'Grupo ' + m.g : m.rd + 'ª rodada';
     if (m.ph === 'Q') { const kp = Math.floor((m.rd - 1) / 10) + 1; const last = (kingPlan(t).phases || []).length || kingPhase(t); return kingPhaseName(kp, last) + ' · ' + (((m.rd - 1) % 10) + 1) + 'ª rodada'; }
     return m.rd + 'ª rodada';
   };
-  const lblOf = m => multi ? phaseLabel(t, m) : m.ph === 'G' ? (chave ? m.rd + 'ª rodada' : 'Grupo ' + m.g) : m.ph === 'Q' ? kingGroupName(t, m.g) : m.ph === 'K' ? (chave ? phaseLabel(t, m) : '') : '';
+  const lblOf = m => multi || (man && m.ph !== 'K') ? phaseLabel(t, m) : m.ph === 'G' ? (chave ? m.rd + 'ª rodada' : 'Grupo ' + m.g) : m.ph === 'Q' ? kingGroupName(t, m.g) : m.ph === 'K' ? (chave ? phaseLabel(t, m) : '') : '';
   void slab;
   let last = '', buf = '';
   const flush = () => { if (buf) { h += '<div class="mlist">' + buf + '</div>'; buf = ''; } };
@@ -3495,7 +3540,7 @@ function formatKV(t) {
   if (c.fmt === 'de') kv.push(['Chave', 'Dupla eliminação; ' + (c.de.reset ? 'final extra se a dupla da repescagem vencer a grande final' : 'grande final em jogo único'), 'A campeã da repescagem enfrenta a campeã da chave principal na grande final.']);
   const mth = t.draw ? t.draw.method : (c.fmt === 'groups' ? c.g.method : c.fmt === 'rr' ? 'random' : c.fmt === 'king' ? (c.useRank ? c.k.method : 'random') : c[c.fmt].method);
   kv.push(['Sorteio', (t.draw ? METHOD_LABEL[t.draw.method] || 'Sorteio' : METHOD_LABEL[mth === 'pots' || c.useRank ? mth : 'random'] || 'Aleatório'), METHOD_HELP[mth] || (c.fmt === 'rr' ? 'A ordem dos confrontos é sorteada.' : '')]);
-  if (c.fmt !== 'rr') kv.push(['Ordem dos jogos', c.order === 'chave' ? (c.fmt === 'groups' ? 'Seguindo as chaves (grupo a grupo; no mata-mata, pelo caminho da chave)' : 'Seguindo a chave') : 'Por fase (rodada a rodada)', c.order === 'chave' ? 'Cada grupo faz seus jogos em sequência, sempre na mesma quadra.' : 'Todos os grupos jogam a 1ª rodada, depois a 2ª, e assim por diante; o mata-mata começa quando os grupos terminam.']);
+  if (c.fmt !== 'rr' && c.fmt !== 'king') kv.push(['Ordem dos jogos', (manualOrder(t) ? 'Definida pelo organizador' : c.order === 'chave' ? (c.fmt === 'groups' ? 'Seguindo as chaves (grupo a grupo; no mata-mata, pelo caminho da chave)' : 'Seguindo a chave') : 'Por fase (rodada a rodada)') + (c.fmt === 'groups' && t.groups.length > 1 && !manualOrder(t) ? ', começando pelo Grupo ' + groupFirst(t) : ''), c.order === 'chave' ? 'Cada grupo faz seus jogos em sequência, sempre na mesma quadra.' : 'Todos os grupos jogam a 1ª rodada, depois a 2ª, e assim por diante; o mata-mata começa quando os grupos terminam.']);
   phaseFormats(t).forEach(x => kv.push([x[0], fmtLabel(x[1]), fmtHelp(x[1])]));
   if (c.fmt === 'groups' || c.fmt === 'rr') {
     const st = scoreText(c); kv.push(['Pontuação', st.charAt(0).toUpperCase() + st.slice(1), 'Cada resultado soma esses pontos na tabela; quem tem mais pontos fica na frente.']);
@@ -3952,7 +3997,8 @@ function backupJSON(list) { return JSON.stringify({ app: 'na-praia-arena', v: 1,
 /* ---------- Programação ---------- */
 MODALS.schedule = p => {
   const t = S.ts[p.tid]; const c = t.cfg.sched; const byKey = t.cfg.order === 'chave' && t.cfg.fmt !== 'rr';
-  const b = (p.reorder ? note('warn', 'A ordem dos jogos mudou. Gere os horários de novo para a programação acompanhar a nova ordem.') : '') + '<p class="mut">Distribui os jogos ainda não encerrados pelas quadras, na ordem da tabela (' + (byKey ? 'seguindo as chaves' : 'por fase') + '), sem colocar a mesma dupla em dois jogos no mesmo horário. Jogos do mata-mata só começam depois dos jogos de que dependem.' + (byKey && t.cfg.fmt === 'groups' ? ' Seguindo as chaves, cada grupo joga sempre na mesma quadra: Grupo A na quadra 1, Grupo B na 2, e assim por diante (com mais grupos que quadras, as quadras se repetem).' : '') + (t.cfg.multi ? ' Em vários dias, cada data tem sua própria grade: os horários recomeçam no início de cada dia (o horário marcado na rodada em Ajustes → Dias e rodadas, ou o primeiro jogo abaixo).' : '') + '</p><div class="grid2"><label class="fld"><span>Quadras</span><input id="sc_c" type="number" inputmode="numeric" min="1" max="40" value="' + c.courts + '"></label><label class="fld"><span>Primeiro jogo</span><input id="sc_s" type="time" value="' + esc(c.start) + '"></label><label class="fld"><span>Duração de cada jogo (min)</span><input id="sc_d" type="number" inputmode="numeric" min="5" max="300" value="' + c.dur + '"></label></div>' +
+  const man = manualOrder(t); const gsel = groupFirstSel(t, 'sc_gfirst');
+  const b = (p.reorder ? note('warn', 'A ordem dos jogos mudou. Gere os horários de novo para a programação acompanhar a nova ordem.') : '') + (gsel ? gsel + '<div style="height:6px"></div>' : '') + (man ? note('info', 'Você escolheu a ordem dos jogos manualmente: a programação segue a ordem J1, J2, J3…') + '<div style="height:6px"></div>' : '') + '<p class="mut">Distribui os jogos ainda não encerrados pelas quadras, na ordem da tabela (' + (man ? 'ordem escolhida por você' : byKey ? 'seguindo as chaves' : 'por fase') + '), sem colocar a mesma dupla em dois jogos no mesmo horário. Jogos do mata-mata só começam depois dos jogos de que dependem.' + (byKey && t.cfg.fmt === 'groups' ? ' Seguindo as chaves, cada grupo joga sempre na mesma quadra: Grupo A na quadra 1, Grupo B na 2, e assim por diante (com mais grupos que quadras, as quadras se repetem).' : '') + (t.cfg.multi ? ' Em vários dias, cada data tem sua própria grade: os horários recomeçam no início de cada dia (o horário marcado na rodada em Ajustes → Dias e rodadas, ou o primeiro jogo abaixo).' : '') + '</p><div class="grid2"><label class="fld"><span>Quadras</span><input id="sc_c" type="number" inputmode="numeric" min="1" max="40" value="' + c.courts + '"></label><label class="fld"><span>Primeiro jogo</span><input id="sc_s" type="time" value="' + esc(c.start) + '"></label><label class="fld"><span>Duração de cada jogo (min)</span><input id="sc_d" type="number" inputmode="numeric" min="5" max="300" value="' + c.dur + '"></label></div>' +
     '<label class="sw"><input id="sc_r" type="checkbox"' + (c.rest ? ' checked' : '') + '><span>Dar pelo menos um horário de descanso entre jogos da mesma dupla</span></label><p class="mut sm">Melhor de 3 sets costuma levar de 40 a 50 minutos; set único de 21, cerca de 25.</p>';
   return sheet('Programação', b, '<button class="btn ghost" data-act="schedClear">' + ic('trash') + 'Limpar horários</button><button class="btn sun" data-act="schedRun">' + ic('clock') + 'Gerar horários</button>');
 };
@@ -4600,6 +4646,19 @@ async function applyOrder(t, v) {
   if (t.matches.some(m => { const st = R.state(m); return m.time && (st === 'ready' || st === 'wait'); })) openModal('schedule', { tid: t.id, reorder: true });
 }
 ACT.order = el => applyOrder(curT(), el.dataset.k);
+/* Grupo que começa e ordem manual dos jogos */
+function afterOrderChange(t, label) {
+  persist(t, label); const R = resolver(t);
+  if (UI.modal && UI.modal.kind === 'schedule') { render(); drawModal(); return; }
+  render();
+  if (t.matches.some(m => { const st = R.state(m); return m.time && (st === 'ready' || st === 'wait'); })) openModal('schedule', { tid: t.id, reorder: true });
+}
+CH.gfirst = el => { const t = curT(); if (!t || !canEdit()) return;
+  if (UI.modal && UI.modal.kind === 'schedule' && $('#sc_c')) { t.cfg.sched = { courts: $('#sc_c').value, start: $('#sc_s').value, dur: $('#sc_d').value, rest: $('#sc_r').checked }; t.cfg = normCfg(t.cfg); }
+  if (!setGroupFirst(t, el.value)) return; toast('Começa pelo Grupo ' + el.value, 'ok'); afterOrderChange(t, 'Grupo que começa'); };
+ACT.reord = () => { const t = curT(); if (!t || !canEdit()) return; const was = UI.reord === t.id; UI.reord = was ? null : t.id; render(); if (was) { const R = resolver(t); if (t.matches.some(m => { const st = R.state(m); return m.time && (st === 'ready' || st === 'wait'); }) && UI.ordMoved) openModal('schedule', { tid: t.id, reorder: true }); UI.ordMoved = false; } };
+ACT.mvMatch = el => { const t = curT(); if (!t || !canEdit()) return; if (!moveMatch(t, el.dataset.id, +el.dataset.d)) { if (t.cfg.multi) toast('Só dá para trocar com um jogo do mesmo dia.', 'err'); return; } UI.ordMoved = true; persist(t, 'Ordem dos jogos'); render(); };
+ACT.ordReset = async () => { const t = curT(); if (!t || !canEdit()) return; if (!(await ask('Voltar à ordem automática?', 'Os jogos voltam à ordem por fase ou por chave, começando pelo grupo escolhido.', 'Voltar'))) return; resetMatchOrder(t); UI.ordMoved = true; toast('Ordem automática', 'ok'); afterOrderChange(t, 'Ordem dos jogos'); };
 CH.order = el => applyOrder(curT(), el.value);
 ACT.homeTab = el => { UI.homeTab = el.dataset.k; render(); };
 ACT.tipOk = () => { LS.set(K_TIP, 1); render(); };
