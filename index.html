@@ -1575,21 +1575,40 @@ function bracketCost(ents) {
   }
   return cost;
 }
-function optimizeConflicts(ents) {
-  const s = ents.slice(); let best = bracketCost(s); if (best === 0) return s;
-  let improved = true, guard = 0;
-  while (improved && guard++ < 60) {
-    improved = false;
-    for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) {
-      const A = s[i], B = s[j];
-      if (!A || !B || A.tier !== B.tier || A.g === B.g) continue;
-      if (!s[i ^ 1] !== !s[j ^ 1]) continue; // não troca quem passa direto
-
-      s[i] = B; s[j] = A;
-      const c = bracketCost(s);
-      if (c < best) { best = c; improved = true; } else { s[i] = A; s[j] = B; }
+/* Desempate da montagem: com os mesmos cruzamentos de grupo, prefere a chave em que um possível reencontro
+   de duplas do mesmo grupo seja com a de pior colocação (ex.: 1ºA pega o vencedor de 2ºB x 3ºA, e não de 2ºA x 3ºB). */
+function rematchCost(ents) {
+  const n = ents.length; let top = 0; ents.forEach(e => { if (e && e.tier > top) top = e.tier; });
+  const pw = e => top + 1 - e.tier; let cost = 0;
+  for (let size = 4, r = 2; size <= n; size *= 2, r++) {
+    const w = r === 2 ? 100 : r === 3 ? 10 : 1;
+    for (let s = 0; s < n; s += size) {
+      const half = size / 2; const left = new Map();
+      for (let i = s; i < s + half; i++) { const e = ents[i]; if (e) left.set(e.g, (left.get(e.g) || 0) + pw(e)); }
+      for (let j = s + half; j < s + size; j++) { const e = ents[j]; if (e && left.has(e.g)) cost += w * left.get(e.g) * pw(e); }
     }
   }
+  return cost;
+}
+function optimizeConflicts(ents) {
+  const s = ents.slice(); let best = bracketCost(s); if (best === 0) return s;
+  const pass = withRematch => {
+    let bestR = withRematch ? rematchCost(s) : 0; let improved = true, guard = 0;
+    while (improved && guard++ < 60) {
+      improved = false;
+      for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) {
+        const A = s[i], B = s[j];
+        if (!A || !B || A.tier !== B.tier || A.g === B.g) continue;
+        if (!s[i ^ 1] !== !s[j ^ 1]) continue; // não troca quem passa direto
+
+        s[i] = B; s[j] = A;
+        const c = bracketCost(s); const cr = withRematch && c <= best ? rematchCost(s) : 0;
+        if (c < best || (withRematch && c === best && cr < bestR)) { best = c; bestR = cr; improved = true; } else { s[i] = A; s[j] = B; }
+      }
+    }
+  };
+  pass(false); /* 1º: o mínimo de duplas do mesmo grupo se cruzando cedo */
+  pass(true); /* 2º: sem piorar isso, deixa o reencontro do mesmo grupo para a dupla de pior colocação */
   return s;
 }
 function koSlotsFromGroups(t, mode, R) {
