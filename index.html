@@ -211,6 +211,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box
 .tnote a,.srcs a{display:inline-block;padding:8px 0}
 .ok-t{color:#0B7A72}
 .kph{margin:18px 0 10px;font:800 18px/1.2 var(--f);color:var(--ink)}
+.mv{font:700 12px/1.3 var(--f);white-space:nowrap}.mv.up{color:#0B7A6E}.mv.dn{color:#B42318}
+:root[data-theme=dark] .mv.up{color:#5EEAD4}:root[data-theme=dark] .mv.dn{color:#FDA29B}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .mv.up{color:#5EEAD4}:root:not([data-theme=light]) .mv.dn{color:#FDA29B}}
 .tabc{padding-top:18px;padding-bottom:110px}
 .tab-h{display:flex;align-items:center;gap:10px;margin-bottom:14px;min-height:40px;flex-wrap:wrap}
 .tab-h h2{font-size:20px}
@@ -766,7 +769,7 @@ function defaultCfg() {
     live: { tto: true },
     sched: { courts: 2, start: '08:00', dur: 40, rest: true },
     multi: false, every: 7, per: 1,
-    lg: { r: 10, w: 100, l: -50, cw: 50, cl: -50, sobra: 'mult4', falta: 'wo', cstat: true, cmax: 0 }
+    lg: { r: 10, w: 100, l: -50, cw: 50, cl: -50, sobra: 'mult4', falta: 'wo', cstat: true, cmax: 0, mov: 'sobe' }
   };
 }
 /* Ranking individual: até 20 rodadas e 480 jogos (o campeonato precisa caber num registro) */
@@ -787,7 +790,9 @@ function normCfg(c) {
     sobra: ['cor', 'g5'].includes(lg.sobra) ? lg.sobra : 'mult4',
     /* falta sem coringa: W.O. para a dupla, só o ausente perde ou o ausente fica com 0 */
     falta: ['perde', 'zero'].includes(lg.falta) ? lg.falta : 'wo',
-    cstat: lg.cstat !== false, cmax: clampInt(lg.cmax, 0, 20, 0) };
+    cstat: lg.cstat !== false, cmax: clampInt(lg.cmax, 0, 20, 0),
+    /* como os grupos mudam: sobe e desce (padrão das ligas novas) ou pelo ranking geral (ligas criadas antes dessa opção) */
+    mov: lg.mov === 'sobe' ? 'sobe' : 'rank' };
   const g = c.g || {};
   o.g = { n: clampInt(g.n, 1, 16, 4), q: clampInt(g.q, 1, 16, 2), x: clampInt(g.x, 0, 16, 0), method: ['random', 'pots', 'serp'].includes(g.method) ? g.method : 'random', ko: g.ko === 'index' ? 'index' : 'draw', third: g.third !== false, geral: !!g.geral, k: clampInt(g.k, 2, 128, 4) };
   const rr = c.rr || {};
@@ -893,7 +898,7 @@ function normT(raw) {
   return t;
 }
 function newTournament(info) {
-  const t = normT({});
+  const t = normT({}); t.cfg.lg.mov = 'sobe'; /* campeonato novo: Ranking individual começa em sobe e desce */
   info = info || {};
   t.name = str(info.name, 80).trim() || 'Novo campeonato';
   t.cat = str(info.cat, 40).trim(); t.place = str(info.place, 80).trim();
@@ -1192,7 +1197,8 @@ function atoms(id) { return typeof id === 'string' && id.indexOf('k:') === 0 ? i
 /* ---------- Ranking individual (liga por rodadas) ----------
    Inscrição individual, grupos de 4 e 3 jogos por rodada (cada atleta joga uma vez com cada um dos outros como parceiro);
    se o número de atletas não fecha grupos de 4, conforme o ajuste: exigir múltiplo de 4, vagas de coringa ou grupos de 5.
-   1ª rodada sorteada; a partir da 2ª, os grupos seguem o ranking: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2, e assim por diante.
+   1ª rodada sorteada; na 2ª, os grupos seguem o ranking: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2, e assim por diante.
+   Da 3ª em diante, conforme o ajuste: sobe e desce (os 2 melhores de cada grupo sobem e os 2 piores descem) ou o ranking geral.
    Vitória e derrota valem pontos no ranking (padrão +100 e −50). Quem falta pode pôr um coringa: os jogos contam para o
    atleta, mas a vitória vale menos (padrão +50). Campeão: quem somar mais pontos ao fim das rodadas. */
 function ligaOn(t) { return !!(t && t.cfg && t.cfg.fmt === 'king' && t.cfg.k && t.cfg.k.mode === 'liga'); }
@@ -1204,6 +1210,11 @@ const LIGA_SOBRA_TXT = {
   mult4: 'Os grupos são sempre de 4: o número de atletas precisa ser múltiplo de 4 (8, 12, 16, 20…).',
   cor: 'Quando o número de atletas não fecha grupos de 4, os últimos grupos ganham uma vaga de coringa da organização. Quem joga na vaga não pontua; os parceiros pontuam normalmente.',
   g5: 'Quando o número de atletas não fecha grupos de 4, os últimos grupos do ranking ficam com 5 atletas: 5 jogos, e cada um joga 4 e descansa 1.'
+};
+const LIGA_MOV_OPT = [['sobe', 'Sobe e desce (2 sobem, 2 descem)'], ['rank', 'Pelo ranking geral (1º ao 4º no Grupo 1…)']];
+const LIGA_MOV_TXT = {
+  sobe: 'Na 1ª rodada os grupos são sorteados. Na 2ª, seguem o ranking: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2, e assim por diante. Da 3ª em diante, os 2 melhores de cada grupo sobem e os 2 piores descem (no Grupo 1, os 2 melhores ficam; no último, os 2 piores ficam). Para ver quem sobe e quem desce, valem os pontos feitos na rodada; se empatar, os critérios de desempate.',
+  rank: 'Na 1ª rodada os grupos são sorteados. Da 2ª em diante, seguem o ranking geral: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2, e assim por diante. A cada rodada pode subir e descer 1, 2 ou mais atletas, ou nenhum.'
 };
 const LIGA_FALTA_LBL = { wo: 'W.O. para a dupla', perde: 'Só o ausente perde', zero: 'O ausente fica com 0' };
 const LIGA_FALTA_TXT = {
@@ -1221,13 +1232,13 @@ function ligaPlanShort(t) {
 function ligaRole(g, id) { if (LIGA_VAGAS.indexOf(id) >= 0) return ''; if (g.sub && g.sub[id]) return 'c'; if (g.fal && g.fal[id]) return 'f'; return 'n'; }
 /* Pontos de um jogo para o atleta, pelo papel dele no grupo */
 function ligaPts(lg, rl, won) { return rl === 'c' ? (won ? lg.cw : lg.cl) : rl === 'f' ? (lg.falta === 'zero' ? 0 : lg.l) : rl === 'n' ? (won ? lg.w : lg.l) : 0; }
-/* Ranking somando as rodadas até "upto" (todas, se não vier) */
-function ligaTable(t, R, upto) {
+/* Ranking somando as rodadas até "upto" (todas, se não vier) e a partir de "from" (da 1ª, se não vier) */
+function ligaTable(t, R, upto, from) {
   R = R || resolver(t); const c = t.cfg; const lg = c.lg; const st = {};
   t.teams.forEach(x => { st[x.id] = { id: x.id, j: 0, v: 0, d: 0, cv: 0, cd: 0, cj: 0, fj: 0, pts: 0, sw: 0, sl: 0, pf: 0, pa: 0, form: [] }; });
   const gm = new Map((t.groups || []).map(g => [g.id, g])); let played = 0, total = 0;
   t.matches.forEach(m => {
-    if (m.ph !== 'Q') return; const g = gm.get(m.g); if (!g || (upto && (g.kp || 1) > upto)) return; total++;
+    if (m.ph !== 'Q') return; const g = gm.get(m.g); if (!g || (upto && (g.kp || 1) > upto) || (from && (g.kp || 1) < from)) return; total++;
     if (R.state(m) !== 'done') return; const o = R.outcome(m); if (!o) return; played++;
     const p = R.part(m);
     [[p[0], 'a', o.sa, o.sb, o.pa, o.pb], [p[1], 'b', o.sb, o.sa, o.pb, o.pa]].forEach(x => atoms(x[0]).forEach(id => {
@@ -1242,6 +1253,7 @@ function ligaTable(t, R, upto) {
   });
   const one = oneSet(c); const crit = effCrit(c).filter(k => !CRIT[k.k].mini && !(one && SET_CRIT.has(k.k)));
   const seed = seedMap(t); const rnd = new Map(t.teams.map(x => [x.id, x.rnd]));
+  /* pontos e critérios; 0 = empate total (aí decide o sorteio) */
   const cmp = (a, b) => {
     const A = st[a], B = st[b]; if (B.pts !== A.pts) return B.pts - A.pts;
     for (const k of crit) {
@@ -1249,10 +1261,10 @@ function ligaTable(t, R, upto) {
       if (k.k === 'seed') { if (!c.useRank) continue; const d = seed.get(a) - seed.get(b); if (d) return d; continue; }
       const va = CRIT[k.k].val(A), vb = CRIT[k.k].val(B); if (va !== vb) return vb > va ? 1 : -1;
     }
-    return (rnd.get(a) || 0) - (rnd.get(b) || 0);
+    return 0;
   };
-  const order = t.teams.map(x => x.id).sort(cmp);
-  return { order, st, played, total, crit };
+  const order = t.teams.map(x => x.id).sort((a, b) => cmp(a, b) || (rnd.get(a) || 0) - (rnd.get(b) || 0));
+  return { order, st, played, total, crit, cmp };
 }
 /* Resultados e pontos de cada um dentro de um grupo (uma rodada) */
 function ligaGroupTable(t, gid, R) {
@@ -1283,18 +1295,45 @@ function ligaGroups(t, order) {
   sz.sizes.forEach((n, gi) => { const real = n - vc[gi]; const ids = order.slice(k, k + real); k += real; for (let j = 0; j < vc[gi]; j++) ids.push(LIGA_VAGAS[vi++]); out.push(ids); });
   return out;
 }
+/* Atletas de um grupo, do melhor para o pior naquela rodada: pontos da rodada, critérios de desempate e, se continuar igual, o ranking geral.
+   T = ligaTable só daquela rodada; pos = posição no ranking geral (quem não está nele, como as vagas de coringa, fica de fora) */
+function ligaOrderIn(g, T, pos) { return g.ids.filter(id => pos.has(id)).sort((a, b) => T.cmp(a, b) || pos.get(a) - pos.get(b)); }
+/* Sobe e desce: em cada divisa entre dois grupos vizinhos, os 2 piores do grupo de cima trocam com os 2 melhores do grupo de baixo.
+   Com 3 atletas no grupo (vaga de coringa), quem sobe tem preferência e só 1 desce. */
+function ligaLadder(t, R, kp, rank) {
+  const pos = new Map(rank.map((id, i) => [id, i])); const T = ligaTable(t, R, kp, kp);
+  const gs = t.groups.filter(g => g.kp === kp).map(g => ligaOrderIn(g, T, pos)); const G = gs.length;
+  const x = gs.map(() => 0); for (let i = 0; i < G - 1; i++) x[i] = Math.max(0, Math.min(2, gs[i].length - (i ? x[i - 1] : 0), gs[i + 1].length));
+  const out = [];
+  gs.forEach((ids, i) => {
+    const up = i ? x[i - 1] : 0;
+    const ng = (up ? gs[i - 1].slice(gs[i - 1].length - up) : []).concat(ids.slice(up, ids.length - x[i]), x[i] ? gs[i + 1].slice(0, x[i]) : []);
+    ng.sort((a, b) => pos.get(a) - pos.get(b)).forEach(id => out.push(id));
+  });
+  const has = new Set(out); rank.forEach(id => { if (!has.has(id)) out.push(id); });
+  return out;
+}
+/* Grupos da rodada kp + 1, com os resultados até a rodada kp. A 1ª rodada é sorteada, sem nível entre os grupos: por isso a 2ª sai sempre do ranking. */
+function ligaNextGroups(t, R, kp) {
+  const rank = ligaTable(t, R, kp).order;
+  return ligaGroups(t, t.cfg.lg.mov === 'sobe' && kp >= 2 ? ligaLadder(t, R, kp, rank) : rank);
+}
+/* Número do grupo de cada atleta na rodada anterior à rodada kp (vazio até a 2ª, porque a 1ª é sorteada) */
+function ligaFrom(t, kp) { const m = new Map(); if (kp >= 3) t.groups.filter(g => g.kp === kp - 1).forEach((g, i) => g.ids.forEach(id => { if (LIGA_VAGAS.indexOf(id) < 0) m.set(id, i + 1); })); return m; }
+/* 1 = subiu, -1 = desceu, 0 = ficou no mesmo grupo */
+function ligaDir(from, id, no) { const f = from.get(id); return !f || f === no ? 0 : f > no ? 1 : -1; }
 /* Gera a próxima rodada quando a atual termina. Devolve false se ainda não dá. */
 function ligaAdvance(t, R) {
   R = R || resolver(t); const kp = kingPhase(t);
   if (!ligaOn(t) || !kp || kp >= t.cfg.lg.r || !kingPhaseDone(t, R, kp)) return false;
-  const gs = ligaGroups(t, ligaTable(t, R, kp).order); if (!gs) return false;
+  const gs = ligaNextGroups(t, R, kp); if (!gs) return false;
   kingApply(t, gs, kp + 1); return true;
 }
-/* A última rodada (ainda sem resultados) foi montada com um ranking que mudou depois (um resultado anterior foi corrigido)? */
+/* A última rodada (ainda sem resultados) ficou diferente do que deveria, porque um resultado anterior foi corrigido ou a regra dos grupos mudou? */
 function ligaStale(t, R) {
   const kp = kingPhase(t); if (!ligaOn(t) || kp < 2) return false;
   const gs = t.groups.filter(g => g.kp === kp); if (t.matches.some(m => m.ph === 'Q' && m.res && gs.some(g => g.id === m.g))) return false;
-  const want = ligaGroups(t, ligaTable(t, R, kp - 1).order); if (!want) return false;
+  const want = ligaNextGroups(t, R, kp - 1); if (!want) return false;
   return want.length !== gs.length || gs.some((g, i) => want[i].slice().sort().join(',') !== g.ids.slice().sort().join(','));
 }
 function kingSizes(N) { if (N < 4) return null; const G = Math.floor(N / 4), r = N - 4 * G; if (r > G) return null; return Array.from({ length: G }, (_, i) => i < r ? 5 : 4); }
@@ -2119,7 +2158,7 @@ function waText(t, kind) {
   const kTabs0 = all => { const kp = kingPhase(t); t.groups.filter(g => all || g.kp === kp).forEach(g => { L.push(''); L.push('📋 *' + kingGroupName(t, g.id) + '*'); kLines(kingTable(t, g.id, R)).forEach(x => L.push(x)); }); };
   /* Ranking individual: ranking geral e os grupos da rodada atual (com coringas) */
   const lgRank = () => { const s = ligaTable(t, R); L.push(''); L.push('🏅 *Ranking* · ' + stageLabel(t, R)); s.order.forEach((id, i) => { const x = s.st[id]; L.push((i + 1) + '. ' + nm(id) + ' · ' + x.pts + ' pts · ' + x.v + 'V ' + x.d + 'D'); }); };
-  const lgRound = () => { const kp = kingPhase(t); t.groups.filter(g => g.kp === kp).forEach(g => { const s = ligaGroupTable(t, g.id, R); L.push(''); L.push('📋 *' + kingGroupName(t, g.id) + '*'); g.ids.forEach(id => { const x = s.st[id]; if (x.rl === '') { L.push('• ' + (s.sub[id] ? waClean(s.sub[id]) + ' (vaga de coringa)' : 'Vaga de coringa') + ' · ' + x.v + 'V ' + x.d + 'D'); return; } L.push('• ' + nm(id) + (x.rl === 'c' ? ' (coringa: ' + waClean(s.sub[id]) + ')' : x.rl === 'f' ? ' (faltou; no lugar: ' + waClean(s.fal[id]) + ')' : '') + ' · ' + x.v + 'V ' + x.d + 'D · ' + signed(x.pts) + ' pts'); }); }); };
+  const lgRound = () => { const kp = kingPhase(t); const from = ligaFrom(t, kp); t.groups.filter(g => g.kp === kp).forEach((g, gi) => { const s = ligaGroupTable(t, g.id, R); L.push(''); L.push('📋 *' + kingGroupName(t, g.id) + '*'); g.ids.forEach(id => { const x = s.st[id]; if (x.rl === '') { L.push('• ' + (s.sub[id] ? waClean(s.sub[id]) + ' (vaga de coringa)' : 'Vaga de coringa') + ' · ' + x.v + 'V ' + x.d + 'D'); return; } const dir = ligaDir(from, id, gi + 1); L.push('• ' + nm(id) + (dir > 0 ? ' ⬆️' : dir < 0 ? ' ⬇️' : '') + (x.rl === 'c' ? ' (coringa: ' + waClean(s.sub[id]) + ')' : x.rl === 'f' ? ' (faltou; no lugar: ' + waClean(s.fal[id]) + ')' : '') + ' · ' + x.v + 'V ' + x.d + 'D · ' + signed(x.pts) + ' pts'); }); }); };
   const kTabs = ligaOn(t) ? (() => { if (!(fr && kind === 'full')) lgRank(); lgRound(); }) : kTabs0;
   const grpLb = m => m.ph === 'G' ? 'Grupo ' + m.g : m.ph === 'Q' ? kingGroupName(t, m.g) : phaseLabel(t, m);
   if (K && fr && (kind === 'geral' || kind === 'final' || kind === 'full')) { L.push('👑 *' + kingTitle(t, fr[0].ids.length > 1).toUpperCase() + ':* ' + fr[0].ids.map(nm).join(' e ')); L.push(''); }
@@ -2284,7 +2323,7 @@ function rulesTemplate(t) {
     const pl = kingPlan(t); const lg = c.lg;
     L.push('• Inscrição individual, com ranking individual disputado em ' + lg.r + ' rodadas.');
     L.push('• Em cada rodada, os atletas jogam em grupos de 4: cada um joga uma vez com cada um dos outros como parceiro (3 jogos por atleta na rodada).');
-    L.push('• 1ª rodada: grupos sorteados. A partir da 2ª, os grupos seguem o ranking: do 1º ao 4º no Grupo 1, do 5º ao 8º no Grupo 2, do 9º ao 12º no Grupo 3, e assim por diante.');
+    L.push('• ' + LIGA_MOV_TXT[lg.mov]);
     L.push('• ' + LIGA_SOBRA_TXT[lg.sobra]);
     if (pl.ok && t.teams.length) L.push('• Com ' + pl.N + ' atletas: ' + ligaPlanShort(t) + ', ' + pl.per + ' jogos por rodada; ' + pl.games + ' jogos no total.');
     L.push('', '🔸 Pontuação do ranking');
@@ -2416,10 +2455,10 @@ function makeLigaDemo() {
   t.cfg = normCfg(t.cfg);
   const id = nm => (t.teams.find(x => x.p1 === nm) || {}).id;
   let at = Date.now() - 22 * 864e5;
-  const play = (kp, upto) => {
+  const play = (kp, left) => {
     const R = resolver(t);
-    t.matches.filter(m => m.ph === 'Q' && kingKp(t, m.g) === kp).sort((a, b) => a.rd - b.rd || a.n - b.n).forEach(m => {
-      if (upto && ((m.rd - 1) % 10) + 1 > upto) return;
+    t.matches.filter(m => m.ph === 'Q' && kingKp(t, m.g) === kp).sort((a, b) => a.rd - b.rd || a.n - b.n).forEach((m, i, all) => {
+      if (left && i >= all.length - left) return;
       const p = R.part(m); at += 6e5; m.res = { type: 'normal', sets: randomResult(bo3), out: null, pa: p[0], pb: p[1], f: bo3, at };
     });
   };
@@ -2431,12 +2470,12 @@ function makeLigaDemo() {
   ligaAdvance(t, resolver(t)); coringa(4, 'Karen Melo', 'Bia'); play(4, 1);
   autoCal(t, true); numberMatches(t);
   t.notes = 'Liga de teste com atletas fictícios, para você ver o Ranking individual funcionando. Só você vê; não aparece para o público e não entra no ranking de atletas.\n' +
-    '• 3 rodadas já jogadas e a 4ª em andamento (falta lançar o 2º e o 3º jogo de cada grupo).\n' +
+    '• 3 rodadas já jogadas e a 4ª quase no fim: falta só 1 jogo.\n' +
+    '• Lance esse resultado na aba Jogos. Os grupos da 5ª rodada aparecem na hora, aqui e na aba Ranking: ▲ para quem sobe e ▼ para quem desce. Toque em Gerar para confirmar.\n' +
     '• Na 2ª rodada, Diego Rocha faltou e o coringa Rafael jogou no lugar dele; na 4ª, Bia é coringa de Karen Melo. As vitórias deles valem +50 em vez de +100.\n' +
-    '• Experimente: lance os jogos que faltam, gere a 5ª rodada na aba Ranking (os grupos saem do ranking: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2…) e ponha um coringa em algum atleta.\n' +
-    '• Em Ajustes ficam a pontuação, o número de rodadas, o limite de coringas, a regra da falta sem coringa, se o coringa conta no desempate e o que fazer quando o número de atletas não fecha grupos de 4.\n' +
+    '• Em Ajustes ficam: sobe e desce ou ranking geral, pontuação, número de rodadas, limite de coringas, falta sem coringa e o que fazer quando o número de atletas não fecha grupos de 4.\n' +
     'Pode apagar quando quiser em Ajustes.';
-  t.news = [{ id: newId('n'), at: Date.now(), text: 'Liga de teste: confira o ranking, as rodadas e os coringas na aba Ranking.' }];
+  t.news = [{ id: newId('n'), at: Date.now(), text: 'Liga de teste: confira o ranking, quem subiu e desceu de grupo e os coringas na aba Ranking.' }];
   t.spons = [];
   return t;
 }
@@ -3009,7 +3048,7 @@ function viewHome() {
   if (S.mode === 'local' && S.localWhy !== 'standalone') h += note('warn', 'Modo deste aparelho: os dados ficam só neste navegador. Baixe backups com frequência.');
   if (S.mode === 'owner' && S.authLoaded && !S.auth) h += '<div class="card stack preset"><header>' + ic('lock') + '<h3>Crie o acesso do organizador</h3></header><p>Para editar, crie um usuário e uma senha. Quem abre o link, inclusive você sem entrar, vê só a página do público.</p><div class="row"><button class="btn sun" data-act="login">' + ic('lock') + 'Criar login e senha</button></div></div>';
   if (UI.homeTab !== 'rank' && open2Pending()) h += open2Card();
-  if (UI.homeTab !== 'rank' && canEdit() && S.loaded && !S.ts[LIGA_DEMO_ID] && !LS.get('ligaDemoOff')) h += '<div class="card stack sumcard"><header>' + ic('star') + '<h3>Novo: Ranking individual</h3></header><p>Liga em rodadas com inscrição individual: grupos de 4, a 1ª rodada sorteada e as outras pelo ranking. Vitória +100, derrota −50 e coringa para quem faltar. Abra uma liga de teste com 3 rodadas jogadas para ver como funciona. Só você vê; não aparece para o público.</p><div class="row"><button class="btn sun" data-act="ligaDemo">' + ic('play') + 'Abrir liga de teste</button><button class="btn ghost" data-act="ligaDemoOff">Agora não</button></div></div>';
+  if (UI.homeTab !== 'rank' && canEdit() && S.loaded && !S.ts[LIGA_DEMO_ID] && !LS.get('ligaDemoOff')) h += '<div class="card stack sumcard"><header>' + ic('star') + '<h3>Novo: Ranking individual</h3></header><p>Liga em rodadas com inscrição individual: grupos de 4, a 1ª rodada sorteada e, nas outras, os melhores sobem de grupo e os piores descem. Vitória +100, derrota −50 e coringa para quem faltar. Abra uma liga de teste para ver como funciona: falta 1 jogo para sair a 5ª rodada. Só você vê; não aparece para o público.</p><div class="row"><button class="btn sun" data-act="ligaDemo">' + ic('play') + 'Abrir liga de teste</button><button class="btn ghost" data-act="ligaDemoOff">Agora não</button></div></div>';
   if (UI.homeTab !== 'rank' && canEdit() && S.loaded && !S.ts['tsimdesempate1'] && !LS.get('tieDemoOff')) h += '<div class="card stack sumcard"><header>' + ic('table') + '<h3>Entenda o desempate</h3></header><p>Uma simulação de campeonato com empates de verdade: três duplas empatadas, confronto direto contra pontos average, sorteio e classificação geral. Só você vê; não aparece para o público.</p><div class="row"><button class="btn sun" data-act="tieDemo">' + ic('play') + 'Abrir simulação</button><button class="btn ghost" data-act="tieDemoOff">Agora não</button></div></div>';
   if (UI.homeTab === 'rank') h += viewRanking();
   else if (!items.length) {
@@ -3078,7 +3117,11 @@ function fmtOptions(sel) { return FMT_PRESETS.map(p => '<option value="' + p.k +
 function nfInit() { if (!UI.nf) { const c = defaultCfg(); c.fmt = 'groups'; c.match = normFmt((FMT_PRESETS.find(x => x.k === 's21') || FMT_PRESETS[0]).f); UI.nf = normCfg(c); UI.nfm = 's21'; } return UI.nf; }
 function nfRulesHTML() {
   const c = nfInit();
-  if (fmtKind(c) === 'liga') return note('info', '<b>Ranking individual:</b> grupos de 4 e 3 jogos por rodada, cada atleta joga uma vez com cada um dos outros como parceiro. Vitória +100, derrota −50 e, com coringa no lugar de quem faltou, vitória +50. A 1ª rodada é sorteada; depois os grupos seguem o ranking (1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2…). São 10 rodadas, com desempate por vitórias e depois pontos average. Pontuação, número de rodadas e desempate mudam em Ajustes.<div style="margin-top:8px"><button type="button" class="btn soft sm" data-act="ligaDemo">' + ic('play') + 'Ver uma liga de teste</button></div>');
+  if (fmtKind(c) === 'liga') {
+    const o = (v, i, title, txt) => '<label class="opt' + (c.lg.mov === v ? ' on' : '') + '"><input class="vh" type="radio" name="lgmov" value="' + v + '"' + (c.lg.mov === v ? ' checked' : '') + ' data-ch="optRadio"><span class="oi">' + ic(i) + '</span><span><b>' + title + '</b><br><span class="mut sm">' + txt + '</span></span></label>';
+    return '<p><b>Como os grupos mudam a cada rodada</b></p><div class="stack" style="gap:8px">' + o('sobe', 'swap', 'Sobe e desce', 'Os 2 melhores de cada grupo sobem e os 2 piores descem.') + o('rank', 'list', 'Pelo ranking geral', 'Do 1º ao 4º no Grupo 1, do 5º ao 8º no Grupo 2, e assim por diante. A quantidade que sobe e desce varia.') + '</div>' +
+      note('info', 'Grupos de 4 e 3 jogos por rodada: cada atleta joga uma vez com cada um dos outros como parceiro. Vitória +100, derrota −50 e, com coringa no lugar de quem faltou, vitória +50. A 1ª rodada é sorteada. São 10 rodadas, com desempate por vitórias e depois pontos average. Tudo isso muda em Ajustes.<div style="margin-top:8px"><button type="button" class="btn soft sm" data-act="ligaDemo">' + ic('play') + 'Ver uma liga de teste</button></div>');
+  }
   if (c.fmt === 'king') return note('info', 'No Rei/Rainha da Praia a classificação é individual: vitórias, depois saldo de pontos, pontos feitos e sorteio. Não há pontuação de tabela: o quarteto final joga no mesmo formato. Na aba Sorteio você escolhe entre grupos de 4 ou todos com todos.');
   if (c.fmt === 'se' || c.fmt === 'de') return '<p class="mut sm">No mata-mata não há tabela, então pontuação e critérios de desempate não se aplicam.</p>';
   return rulesEditorHTML(c);
@@ -3086,7 +3129,7 @@ function nfRulesHTML() {
 function nfRulesDraw() { const box = document.getElementById('nf_rules'); if (box) box.innerHTML = nfRulesHTML(); }
 function viewNew() {
   const nf = nfInit();
-  const fmts = [['groups', 'Grupos + mata-mata', 'Primeiro os grupos, todos contra todos. As melhores avançam para quartas, semi e final, como no Circuito Brasileiro.', 'table'], ['rr', 'Pontos corridos', 'Todas as duplas se enfrentam. Vence quem somar mais pontos.', 'list'], ['se', 'Mata-mata', 'Sem fase de grupos: já começa nos jogos eliminatórios. Perdeu um jogo, está fora. Com 8 duplas: quartas, semi e final, 7 jogos (8 com a disputa de 3º lugar).', 'bracket'], ['de', 'Dupla eliminação', 'Mata-mata com segunda chance: quem perde vai para a repescagem e ainda pode ser campeã. Só sai quem perde 2 vezes. Com 8 duplas são 14 jogos.', 'refresh'], ['king', 'Rei/Rainha da Praia', 'Inscrição individual, com parceiro diferente a cada jogo. Grupos de 4 até o quarteto final, ou todos com todos.', 'medal'], ['liga', 'Ranking individual', 'Inscrição individual, em rodadas: grupos de 4, a 1ª sorteada e as outras pelo ranking. Vitória +100, derrota −50 e coringa para quem faltar.', 'star']];
+  const fmts = [['groups', 'Grupos + mata-mata', 'Primeiro os grupos, todos contra todos. As melhores avançam para quartas, semi e final, como no Circuito Brasileiro.', 'table'], ['rr', 'Pontos corridos', 'Todas as duplas se enfrentam. Vence quem somar mais pontos.', 'list'], ['se', 'Mata-mata', 'Sem fase de grupos: já começa nos jogos eliminatórios. Perdeu um jogo, está fora. Com 8 duplas: quartas, semi e final, 7 jogos (8 com a disputa de 3º lugar).', 'bracket'], ['de', 'Dupla eliminação', 'Mata-mata com segunda chance: quem perde vai para a repescagem e ainda pode ser campeã. Só sai quem perde 2 vezes. Com 8 duplas são 14 jogos.', 'refresh'], ['king', 'Rei/Rainha da Praia', 'Inscrição individual, com parceiro diferente a cada jogo. Grupos de 4 até o quarteto final, ou todos com todos.', 'medal'], ['liga', 'Ranking individual', 'Inscrição individual, em rodadas com grupos de 4. A cada rodada, os melhores sobem de grupo e os piores descem. Vitória +100, derrota −50 e coringa para quem faltar.', 'star']];
   const nk = fmtKind(nf);
   return '<section class="hero"><div class="wrap"><div class="th-nav"><a class="gl" href="#" data-act="home" aria-label="Voltar aos campeonatos">' + ic('back') + '</a></div><h1 style="margin-top:8px">Novo campeonato</h1><p>Leva um minuto. Dá para ajustar tudo depois.</p></div></section>' +
     '<div class="wrap lift"><form class="stack" data-sub="create" style="max-width:760px;padding-bottom:110px">' +
@@ -3334,7 +3377,7 @@ function mlist(t, ms, R, tm) { return '<div class="mlist">' + ms.map(m => mrow(t
 /* ---------- Início ---------- */
 function tabInicio(t, R) {
   const tm = teamMap(t); let h = '';
-  if (t.sample && t.id === LIGA_DEMO_ID) h += note('info', esc(t.notes).replace(/\n/g, '<br>') + (canEdit() ? '<div style="margin-top:8px"><button class="btn soft sm" data-act="tab" data-k="class">' + ic('medal') + 'Ver o ranking e as rodadas</button></div>' : '')) + '<div style="height:14px"></div>';
+  if (t.sample && t.id === LIGA_DEMO_ID) h += note('info', esc(t.notes).replace(/\n/g, '<br>') + (canEdit() ? '<div style="margin-top:8px"><button class="btn soft sm" data-act="tab" data-k="class">' + ic('medal') + 'Ver o ranking e as rodadas</button> <button class="btn ghost sm" data-act="ligaDemoNew">' + ic('refresh') + 'Recomeçar o teste</button></div>' : '')) + '<div style="height:14px"></div>';
   else if (t.sample && t.id === 'tsimdesempate1') h += note('info', esc(t.notes).replace(/\n/g, '<br>') + (canEdit() ? '<div style="margin-top:8px"><button class="btn soft sm" data-act="tab" data-k="class">' + ic('table') + 'Ver a tabela com os empates</button></div>' : '')) + '<div style="height:14px"></div>';
   else if (t.sample) h += note('info', 'Campeonato de exemplo com duplas fictícias.' + (canEdit() ? ' Apague quando quiser em Ajustes.' : '')) + '<div style="height:14px"></div>';
   const fr = finalRanking(t, R); const ch = champion(t, R);
@@ -3621,39 +3664,45 @@ function ligaRankHTML(t, R, tm, limit) {
   return '<div class="scroll" data-keep="lgrank"><table class="tbl"><thead><tr><th class="l sticky">Atleta</th><th>Pts</th><th>J</th><th>V</th><th>D</th><th>PA</th><th>Últimos</th></tr></thead><tbody>' + body + '</tbody></table></div>';
 }
 function ligaRoundHTML(t, R, tm, kp) {
-  const edit = canEdit(); const lg = t.cfg.lg;
+  const edit = canEdit(); const lg = t.cfg.lg; const T = ligaTable(t, R, kp, kp); const pos = new Map(ligaTable(t, R, kp).order.map((id, i) => [id, i])); const from = ligaFrom(t, kp);
   return '<div class="grid3">' + t.groups.filter(g => g.kp === kp).map((g, gi) => {
     const s = ligaGroupTable(t, g.id, R);
-    const rows = g.ids.slice().sort((a, b) => (s.st[a].rl === '') - (s.st[b].rl === '') || s.st[b].pts - s.st[a].pts || s.st[b].sd - s.st[a].sd || g.ids.indexOf(a) - g.ids.indexOf(b)).map(id => {
+    const ord = ligaOrderIn(g, T, pos);
+    const rows = ord.concat(g.ids.filter(id => ord.indexOf(id) < 0)).map(id => {
       const x = s.st[id]; const vaga = x.rl === ''; let sub = '';
       if (vaga) sub = s.sub[id] ? 'Joga: <b>' + esc(s.sub[id]) + '</b> · não pontua' : 'Vaga de coringa da organização · não pontua';
       else if (x.rl === 'c') sub = 'Coringa: <b>' + esc(s.sub[id]) + '</b> · vitória ' + signed(lg.cw);
       else if (x.rl === 'f') sub = 'Faltou · no lugar: <b>' + esc(s.fal[id]) + '</b> · ' + (lg.falta === 'zero' ? 'fica com 0' : 'derrota em cada jogo');
-      const name = vaga ? '<span class="mut">Vaga de coringa</span>' : tn(t, id, tm);
+      const name = vaga ? '<span class="mut">Vaga de coringa</span>' : tn(t, id, tm); const dir = ligaDir(from, id, gi + 1);
+      const mv = dir ? '<br><span class="mv ' + (dir > 0 ? 'up" aria-label="subiu' : 'dn" aria-label="desceu') + ' do Grupo ' + from.get(id) + '">' + (dir > 0 ? '▲' : '▼') + ' do Grupo ' + from.get(id) + '</span>' : '';
       const btn = edit ? '<button class="btn ghost sm" data-act="coringa" data-g="' + esc(g.id) + '" data-id="' + esc(id) + '" aria-label="' + (vaga ? 'Quem joga na vaga' : 'Coringa ou falta de ' + esc(teamName(t, id, tm))) + '">' + ic('swap') + (vaga ? (s.sub[id] ? 'Trocar' : 'Nome') : x.rl === 'n' ? 'Coringa' : 'Mudar') + '</button>' : '';
-      return '<div class="li">' + av(t, id, tm) + '<span class="nm">' + name + (sub ? '<br><span class="mut sm">' + sub + '</span>' : '') + '</span><span class="num mut sm">' + x.v + 'V ' + x.d + 'D</span><span class="num b">' + (vaga || !x.j ? '–' : signed(x.pts)) + '</span>' + btn + '</div>';
+      return '<div class="li">' + av(t, id, tm) + '<span class="nm">' + name + mv + (sub ? '<br><span class="mut sm">' + sub + '</span>' : '') + '</span><span class="num mut sm">' + x.v + 'V ' + x.d + 'D</span><span class="num b">' + (vaga || !x.j ? '–' : signed(x.pts)) + '</span>' + btn + '</div>';
     }).join('');
     return '<div class="card"><header><h3>Grupo ' + (gi + 1) + '</h3><span class="sp"></span><span class="mut sm">' + s.played + '/' + s.total + ' jogos</span></header><div class="list">' + rows + '</div></div>';
   }).join('') + '</div>';
 }
-/* Próxima rodada: grupos pelo ranking (1º ao 4º no Grupo 1…) e aviso se o ranking mudou depois de montar a rodada */
+/* Próxima rodada: grupos já calculados (quem sobe ▲ e quem desce ▼), regra dos grupos e aviso se a rodada montada ficou desatualizada */
 function ligaNextCard(t, R) {
   if (!t.groups.length) return '';
-  const kp = kingPhase(t); const tm = teamMap(t); let h = '';
-  if (canEdit() && ligaStale(t, R)) h += note('warn', 'Um resultado de uma rodada anterior mudou e o ranking agora é outro: os grupos da ' + esc(ligaRd(kp)) + ' deveriam ser diferentes. <button class="btn soft sm" data-act="ligaRedo" style="margin-top:8px">Refazer a ' + esc(ligaRd(kp)) + '</button>') + '<div style="height:12px"></div>';
+  const kp = kingPhase(t); const tm = teamMap(t); const lg = t.cfg.lg; let h = '';
+  if (canEdit() && ligaStale(t, R)) h += note('warn', 'Um resultado anterior ou a regra dos grupos mudou: os grupos da ' + esc(ligaRd(kp)) + ' deveriam ser outros. <button class="btn soft sm" data-act="ligaRedo" style="margin-top:8px">Refazer a ' + esc(ligaRd(kp)) + '</button>') + '<div style="height:12px"></div>';
   if (kingIsFinal(t) || !kingPhaseDone(t, R, kp)) return h;
-  const nx = ligaGroups(t, ligaTable(t, R, kp).order);
-  if (!nx) return h + (canEdit() ? note('warn', 'Não dá para montar a ' + esc(ligaRd(kp + 1)) + ': ' + esc(ligaSizes(t, t.teams.length).msg)) + '<div style="height:12px"></div>' : '');
-  const lines = nx.map((ids, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm"><b>Grupo ' + (i + 1) + '</b><br><span class="mut sm">' + ids.map(id => tn(t, id, tm)).join(', ') + '</span></span></div>').join('');
-  if (!canEdit()) return h + note('info', 'A ' + esc(ligaRd(kp)) + ' terminou. A ' + esc(ligaRd(kp + 1)) + ' será montada pelo ranking.') + '<div style="height:12px"></div>';
-  return h + '<div class="card stack sumcard" style="margin-bottom:14px"><header>' + ic('users') + '<h3>' + esc(ligaRd(kp)) + ' encerrada</h3></header><p>Grupos da ' + esc(ligaRd(kp + 1)) + ', pelo ranking (1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2…):</p><div class="list">' + lines + '</div><div class="row"><button class="btn sun" data-act="ligaNext">' + ic('next') + 'Gerar a ' + esc(ligaRd(kp + 1)) + '</button></div><p class="mut sm">Depois de gerar, marque aqui os coringas de quem vai faltar.</p></div>';
+  const nx = ligaNextGroups(t, R, kp); const nr = esc(ligaRd(kp + 1));
+  if (!nx) return h + (canEdit() ? note('warn', 'Não dá para montar a ' + nr + ': ' + esc(ligaSizes(t, t.teams.length).msg)) + '<div style="height:12px"></div>' : '');
+  const how = lg.mov === 'sobe' && kp >= 2 ? 'Os 2 melhores de cada grupo na ' + esc(ligaRd(kp)) + ' sobem e os 2 piores descem.' : 'Pelo ranking: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2, e assim por diante.' + (lg.mov === 'sobe' ? ' Da 3ª rodada em diante, 2 sobem e 2 descem.' : '');
+  if (!canEdit()) return h + note('info', 'A ' + esc(ligaRd(kp)) + ' terminou e os grupos da ' + nr + ' saem em breve. ' + how) + '<div style="height:12px"></div>';
+  const from = new Map(); if (kp >= 2) t.groups.filter(g => g.kp === kp).forEach((g, i) => g.ids.forEach(id => { if (LIGA_VAGAS.indexOf(id) < 0) from.set(id, i + 1); }));
+  const mk = (id, no) => { const d = ligaDir(from, id, no); return d ? '&nbsp;<span class="mv ' + (d > 0 ? 'up" aria-label="sobe">▲' : 'dn" aria-label="desce">▼') + '</span>' : ''; };
+  const lines = nx.map((ids, i) => '<div class="li"><span class="seed">' + (i + 1) + '</span><span class="nm"><b>Grupo ' + (i + 1) + '</b><br><span class="mut sm">' + ids.map(id => tn(t, id, tm) + mk(id, i + 1)).join(', ') + '</span></span></div>').join('');
+  return h + '<div class="card stack sumcard" style="margin-bottom:14px"><header>' + ic('users') + '<h3>' + esc(ligaRd(kp)) + ' encerrada</h3></header><p><b>Grupos da ' + nr + '.</b> ' + how + '</p><div class="list">' + lines + '</div>' + (from.size ? '<p class="mut sm"><span class="mv up">▲</span> sobe de grupo · <span class="mv dn">▼</span> desce de grupo</p>' : '') +
+    '<label class="fld"><span>Regra dos grupos</span>' + sel('lg.mov', LIGA_MOV_OPT, lg.mov) + '</label><div class="row"><button class="btn sun" data-act="ligaNext">' + ic('next') + 'Gerar a ' + nr + '</button></div><p class="mut sm">Depois de gerar, marque aqui os coringas de quem vai faltar.</p></div>';
 }
 function ligaHowHTML(t) {
   const c = t.cfg; const lg = c.lg; const tb = tbText(c);
   return '<div class="sec card stack"><header>' + ic('info') + '<h3>Como funciona o ranking</h3></header>' +
     '<p>Cada jogo vale pontos para os dois atletas da dupla: <b>vitória ' + signed(lg.w) + '</b>, <b>derrota ' + signed(lg.l) + '</b>. Com coringa no lugar de quem faltou, a vitória vale <b>' + signed(lg.cw) + '</b> (derrota ' + signed(lg.cl) + ')' + (lg.cstat ? ' e os jogos contam nas vitórias e no average do atleta' : '; os jogos do coringa não contam nas vitórias nem no average') + (lg.cmax ? '. Até ' + lg.cmax + ' coringa' + (lg.cmax > 1 ? 's' : '') + ' por atleta' : '') + '.</p>' +
     '<p><b>Falta sem coringa:</b> ' + esc(LIGA_FALTA_TXT[lg.falta]) + '</p>' +
-    '<p>Na 1ª rodada os grupos são sorteados; a partir da 2ª, seguem o ranking: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2, e assim por diante. ' + esc(lg.sobra === 'mult4' ? '' : LIGA_SOBRA_TXT[lg.sobra] + ' ') + 'São ' + lg.r + ' rodadas; campeão é quem somar mais pontos.</p>' +
+    '<p><b>Grupos:</b> ' + esc(LIGA_MOV_TXT[lg.mov]) + esc(lg.sobra === 'mult4' ? '' : ' ' + LIGA_SOBRA_TXT[lg.sobra]) + '</p><p>São ' + lg.r + ' rodadas; campeão é quem somar mais pontos.</p>' +
     (tb ? '<p><b>Desempate:</b> ' + esc(tb) + '.</p>' : '') + '<p class="mut sm">PA = pontos average (pontos feitos ÷ sofridos).</p>' +
     (canEdit() ? '<div class="row"><button class="btn soft sm" data-act="tab" data-k="ajustes">' + ic('edit') + 'Mudar pontuação, rodadas e regras</button></div>' : '') + '</div>';
 }
@@ -3838,7 +3887,7 @@ function drawConfig(t) {
   const N = t.teams.length; const c = t.cfg; const rk = c.useRank;
   const methods = [['random', 'Sorteio aleatório'], ['pots', 'Cabeças de chave escolhidas + sorteio'], ['serp', 'Por ranking, em serpentina (CBV/FIVB)' + (rk ? '' : ' (ative o ranking)'), !rk]];
   let h = '<div class="card stack"><header>' + ic('shuffle') + '<h3>Como vai ser o sorteio</h3></header>';
-  const KMODES = [['grupos', 'Grupos de 4 → quarteto final'], ['todos', 'Todos com todos (grupo único)'], ['liga', 'Ranking individual (rodadas pelo ranking)']];
+  const KMODES = [['grupos', 'Grupos de 4 → quarteto final'], ['todos', 'Todos com todos (grupo único)'], ['liga', 'Ranking individual (liga em rodadas)']];
   if (ligaOn(t)) {
     h += '<p class="mut sm">' + esc(FORMAT_HELP.liga) + '</p><div class="grid2">' +
       '<label class="fld"><span>Formato</span>' + sel('k.mode', KMODES, c.k.mode) + '</label>' +
@@ -3846,7 +3895,8 @@ function drawConfig(t) {
       '<label class="fld"><span>Título do campeão</span>' + sel('k.title', [['neutro', 'Campeão / Campeã'], ['rei', 'Rei da Praia'], ['rainha', 'Rainha da Praia']], c.k.title) + '</label>' +
       '<label class="fld"><span>Quando não fechar grupos de 4</span>' + sel('lg.sobra', [['mult4', 'Exigir múltiplo de 4'], ['cor', 'Completar com vagas de coringa'], ['g5', 'Grupos de 5 no fim do ranking']], c.lg.sobra) + '</label></div>' +
       (N % 4 && N >= 4 ? '<p class="mut sm">' + esc(LIGA_SOBRA_TXT[c.lg.sobra]) + '</p>' : '') +
-      '<p class="mut sm">O sorteio monta só os grupos da 1ª rodada. As rodadas seguintes saem do ranking, na aba Ranking. Pontuação (vitória, derrota, coringa) e desempate ficam em Ajustes.</p>';
+      '<label class="fld"><span>Como os grupos mudam a cada rodada</span>' + sel('lg.mov', LIGA_MOV_OPT, c.lg.mov) + '</label><p class="mut sm">' + esc(LIGA_MOV_TXT[c.lg.mov]) + '</p>' +
+      '<p class="mut sm">O sorteio monta só os grupos da 1ª rodada. As seguintes saem na aba Ranking, quando a rodada termina. Pontuação (vitória, derrota, coringa) e desempate ficam em Ajustes.</p>';
     h += '</div><div style="height:14px"></div>' + planText(t);
   } else if (isK(t)) {
     const todos = c.k.mode === 'todos';
@@ -4001,7 +4051,7 @@ const FORMAT_HELP = {
   se: 'Mata-mata direto, sem fase de grupos: quem perde é eliminada e quem vence avança até a final.',
   de: 'Mata-mata com segunda chance, sem fase de grupos: cada dupla só é eliminada depois de perder duas vezes. Quem perde na chave principal vai para a repescagem e ainda pode chegar à final.',
   king: 'Inscrição individual, com parceiro diferente a cada jogo: cada atleta joga uma vez com cada um dos outros do seu grupo. Em grupos de 4 (ou 5), os melhores seguem até o quarteto final; no todos com todos, todos ficam num grupo único. Classifica por vitórias e saldo de pontos.',
-  liga: 'Inscrição individual, em rodadas: em cada rodada os atletas jogam em grupos de 4, e cada um joga uma vez com cada um dos outros como parceiro. A 1ª rodada é sorteada; nas seguintes, os grupos seguem o ranking (1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2…). Vitória e derrota somam pontos no ranking; campeão é quem tiver mais pontos no fim das rodadas.'
+  liga: 'Inscrição individual, em rodadas: em cada rodada os atletas jogam em grupos de 4, e cada um joga uma vez com cada um dos outros como parceiro. A 1ª rodada é sorteada; nas seguintes, os melhores sobem de grupo e os piores descem. Vitória e derrota somam pontos no ranking; campeão é quem tiver mais pontos no fim das rodadas.'
 };
 function fmtHelp(f) {
   f = normFmt(f);
@@ -4022,7 +4072,8 @@ function formatKV(t) {
   }
   if (ligaOn(t)) {
     const pl = kingPlan(t); const lg = c.lg;
-    kv.push(['Rodadas', lg.r + ' rodada' + (lg.r > 1 ? 's' : '') + ', com grupos de 4 em cada uma', 'Na 1ª rodada os grupos são sorteados; a partir da 2ª, seguem o ranking: 1º ao 4º no Grupo 1, 5º ao 8º no Grupo 2, e assim por diante.']);
+    kv.push(['Rodadas', lg.r + ' rodada' + (lg.r > 1 ? 's' : '') + ', com grupos de 4 em cada uma', '']);
+    kv.push(['Grupos a cada rodada', lg.mov === 'sobe' ? 'Sobe e desce: 2 sobem e 2 descem' : 'Pelo ranking geral', LIGA_MOV_TXT[lg.mov]]);
     kv.push(['Jogos da rodada', 'Cada atleta joga uma vez com cada um dos outros do grupo como parceiro: 3 jogos (num grupo de 5, 4 jogos e 1 descanso)', pl.ok && t.teams.length ? ligaPlanShort(t) + ', ' + pl.per + ' jogos por rodada; ' + pl.games + ' jogos no total.' : LIGA_SOBRA_TXT[lg.sobra]]);
     kv.push(['Quando não fecha grupos de 4', LIGA_SOBRA_LBL[lg.sobra], LIGA_SOBRA_TXT[lg.sobra]]);
     kv.push(['Pontuação', 'Vitória ' + signed(lg.w) + ', derrota ' + signed(lg.l), 'Os dois atletas da dupla recebem os pontos do jogo. Quem tem mais pontos fica na frente.']);
@@ -4050,7 +4101,7 @@ function formatKV(t) {
   if (c.fmt === 'se') kv.push(['Chave', 'Eliminatória simples ' + (c.se.third ? 'com' : 'sem') + ' disputa de 3º lugar', 'Se o número de duplas não fechar a chave, as mais bem posicionadas avançam direto para a 2ª rodada.']);
   if (c.fmt === 'de') kv.push(['Chave', 'Dupla eliminação; ' + (c.de.reset ? 'final extra se a dupla da repescagem vencer a grande final' : 'grande final em jogo único'), 'A campeã da repescagem enfrenta a campeã da chave principal na grande final.']);
   const mth = t.draw ? t.draw.method : (c.fmt === 'groups' ? c.g.method : c.fmt === 'rr' ? 'random' : c.fmt === 'king' ? (c.useRank ? c.k.method : 'random') : c[c.fmt].method);
-  if (ligaOn(t)) kv.push(['Sorteio', 'Sorteio aleatório na 1ª rodada', 'Os atletas são distribuídos ao acaso nos grupos da 1ª rodada. Depois, os grupos seguem o ranking.']);
+  if (ligaOn(t)) kv.push(['Sorteio', 'Sorteio aleatório na 1ª rodada', 'Os atletas são distribuídos ao acaso nos grupos da 1ª rodada. Depois, os grupos mudam conforme os resultados.']);
   else kv.push(['Sorteio', (t.draw ? METHOD_LABEL[t.draw.method] || 'Sorteio' : METHOD_LABEL[mth === 'pots' || c.useRank ? mth : 'random'] || 'Aleatório'), METHOD_HELP[mth] || (c.fmt === 'rr' ? 'A ordem dos confrontos é sorteada.' : '')]);
   if (c.fmt !== 'rr' && c.fmt !== 'king') kv.push(['Ordem dos jogos', (manualOrder(t) ? 'Definida pelo organizador' : c.order === 'chave' ? (c.fmt === 'groups' ? 'Seguindo as chaves (grupo a grupo; no mata-mata, pelo caminho da chave)' : 'Seguindo a chave') : 'Por fase (rodada a rodada)') + (c.fmt === 'groups' && t.groups.length > 1 && !manualOrder(t) ? ', começando pelo Grupo ' + groupFirst(t) : ''), c.order === 'chave' ? 'Cada grupo faz seus jogos em sequência, sempre na mesma quadra.' : 'Todos os grupos jogam a 1ª rodada, depois a 2ª, e assim por diante; o mata-mata começa quando os grupos terminam.']);
   phaseFormats(t).forEach(x => kv.push([x[0], fmtLabel(x[1]), fmtHelp(x[1])]));
@@ -4157,6 +4208,7 @@ function ligaRulesHTML(t) {
   h += '<p class="mut sm">Os dois atletas da dupla recebem os pontos do jogo. Mudar a pontuação recalcula o ranking inteiro; os grupos das rodadas já montadas não mudam.</p>';
   h += '<div class="grid2"><label class="fld"><span>Número de rodadas</span>' + sel('lg.r', Array.from({ length: LIGA_MAXR }, (_, i) => [i + 1, (i + 1) + ' rodada' + (i ? 's' : ''), i + 1 < kp]), lg.r, 'int') + '</label>' +
     '<label class="fld"><span>Limite de coringas por atleta</span>' + sel('lg.cmax', [[0, 'Sem limite']].concat(Array.from({ length: 10 }, (_, i) => [i + 1, 'Até ' + (i + 1) + ' na liga'])), lg.cmax, 'int') + '</label></div>';
+  h += '<label class="fld"><span>Como os grupos mudam a cada rodada</span>' + sel('lg.mov', LIGA_MOV_OPT, lg.mov) + '</label><p class="mut sm">' + esc(LIGA_MOV_TXT[lg.mov]) + (kp > 1 ? ' Se mudar agora, vale para as próximas rodadas.' : '') + '</p>';
   h += tog('lg.cstat', lg.cstat, 'Jogos do coringa contam nas vitórias e no pontos average do atleta (desempate)');
   h += '<label class="fld"><span>Quando não fechar grupos de 4</span>' + sel('lg.sobra', [['mult4', 'Exigir múltiplo de 4 (8, 12, 16…)'], ['cor', 'Completar com vagas de coringa (não pontuam)'], ['g5', 'Grupos de 5 no fim do ranking']], lg.sobra) + '</label><p class="mut sm">' + esc(LIGA_SOBRA_TXT[lg.sobra]) + '</p>';
   h += '<label class="fld"><span>Falta sem coringa</span>' + sel('lg.falta', [['wo', 'W.O. para a dupla (o parceiro também perde)'], ['perde', 'Só o ausente perde (derrota em cada jogo)'], ['zero', 'O ausente fica com 0 na rodada']], lg.falta) + '</label><p class="mut sm">Se alguém faltar sem coringa: ' + esc(LIGA_FALTA_TXT[lg.falta]) + (lg.falta === 'wo' ? ' Lance W.O. nos jogos da dupla.' : ' Marque a falta no grupo da rodada, na aba Ranking.') + '</p>';
@@ -4265,7 +4317,8 @@ MODALS.result = p => {
   else if (m.res) b += '<button type="button" class="btn ghost wide" data-act="img" data-kind="res" data-mid="' + esc(m.id) + '">' + ic('image') + 'Imagem do resultado</button>';
   b += '<div class="seg">' + [['normal', 'Placar'], ['wo', 'W.O.'], ['ret', 'Abandono']].map(x => '<button type="button" data-act="resType" data-k="' + x[0] + '" class="' + (p.type === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
   if (p.type !== 'normal') b += '<p class="b">' + (p.type === 'wo' ? 'Qual dupla não compareceu?' : 'Qual dupla abandonou o jogo?') + '</p><div class="pickrow"><button type="button" class="pick' + (p.out === 'a' ? ' on' : '') + '" data-act="resOut" data-k="a">' + nA + '</button><button type="button" class="pick' + (p.out === 'b' ? ' on' : '') + '" data-act="resOut" data-k="b">' + nB + '</button></div>';
-  if (p.type === 'wo') b += '<p class="mut sm">Pela regra da CBV, a vitória por W.O. é ' + (f.sets === 1 ? 'por ' + setTarget(f, 0) + '×0' : '2×0 (' + setTarget(f, 0) + '×0 nos sets)') + ' e a dupla ausente recebe ' + t.cfg.scoring.wo + ' ponto(s) na tabela.</p>';
+  if (p.type === 'wo' && isK(t)) b += '<p class="mut sm">A vitória por W.O. é ' + (f.sets === 1 ? 'por ' + setTarget(f, 0) + '×0' : '2×0 (' + setTarget(f, 0) + '×0 nos sets)') + '. Os dois atletas da dupla ausente perdem o jogo' + (ligaOn(t) ? ' (' + signed(t.cfg.lg.l) + ' cada) e os da outra dupla vencem (' + signed(t.cfg.lg.w) + ' cada). Se alguém vai jogar no lugar de quem faltou, marque o coringa na aba Ranking em vez de lançar W.O.' : ' e os da outra dupla vencem.') + '</p>';
+  else if (p.type === 'wo') b += '<p class="mut sm">Pela regra da CBV, a vitória por W.O. é ' + (f.sets === 1 ? 'por ' + setTarget(f, 0) + '×0' : '2×0 (' + setTarget(f, 0) + '×0 nos sets)') + ' e a dupla ausente recebe ' + t.cfg.scoring.wo + ' ponto(s) na tabela.</p>';
   if (p.type !== 'wo') {
     if (p.type === 'ret') b += '<p class="mut sm">Informe os sets jogados até o abandono (o set em andamento pode ficar incompleto) ou deixe em branco se a dupla nem começou. Quem abandona mantém seus pontos; a adversária recebe o que faltava para vencer.</p>';
     for (let i = 0; i < f.sets; i++) b += '<div class="setrow"><span class="lb">' + (i + 1) + 'º set<br><span class="mut">até ' + setTarget(f, i) + '</span></span><input id="rs' + i + 'a" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" aria-label="' + (i + 1) + 'º set: ' + esc(teamName(t, pp[0], tm)) + '" value="' + esc(p.rows[i][0]) + '" data-in="resIn" data-i="' + i + '" data-s="0"><span class="x">×</span><input id="rs' + i + 'b" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" aria-label="' + (i + 1) + 'º set: ' + esc(teamName(t, pp[1], tm)) + '" value="' + esc(p.rows[i][1]) + '" data-in="resIn" data-i="' + i + '" data-s="1"></div><div class="err" id="re' + i + '"></div>';
@@ -5362,7 +5415,7 @@ SUB.create = f => {
   const fd = new FormData(f); const pubOn = !!fd.get('pub'); const name = String(fd.get('name') || '').trim(); if (!name) { toast('Dê um nome ao campeonato.', 'err'); return; }
   const t = newTournament({ name, cat: fd.get('cat'), place: fd.get('place'), date: fd.get('date') });
   t.cfg.fmt = String(fd.get('fmt') || 'groups');
-  if (t.cfg.fmt === 'liga') { t.cfg.fmt = 'king'; t.cfg.k = Object.assign({}, t.cfg.k, { mode: 'liga', title: 'neutro' }); }
+  if (t.cfg.fmt === 'liga') { t.cfg.fmt = 'king'; t.cfg.k = Object.assign({}, t.cfg.k, { mode: 'liga', title: 'neutro' }); t.cfg.lg.mov = fd.get('lgmov') === 'rank' ? 'rank' : 'sobe'; }
   const pf = FMT_PRESETS.find(x => x.k === fd.get('mfmt')) || FMT_PRESETS[0]; t.cfg.match = normFmt(pf.f); t.cfg.ko = normFmt(pf.f); t.cfg.semi = normFmt(pf.f);
   const ff = FMT_PRESETS.find(x => x.k === fd.get('ffmt')); t.cfg.fin = normFmt((ff || pf).f);
   const nf = nfInit(); t.cfg.scoring = clone(nf.scoring); t.cfg.tb = clone(nf.tb); t.cfg.tbg = clone(nf.tbg);
@@ -5452,6 +5505,7 @@ CH.calH = el => {
 };
 CH.optRadio = el => {
   $$('.opt', el.form).forEach(o => { if (o.querySelector('input[name="' + el.name + '"]')) o.classList.toggle('on', o.contains(el)); });
+  if (el.name === 'lgmov') { const c = nfInit(); c.lg = Object.assign({}, c.lg, { mov: el.value }); UI.nf = normCfg(c); }
   if (el.name === 'fmt' && el.form && el.form.querySelector('#nf_rules')) {
     const c = nfInit(); const lg = el.value === 'liga'; const was = fmtKind(c) === 'liga';
     c.fmt = lg ? 'king' : el.value; c.k = Object.assign({}, c.k, { mode: lg ? 'liga' : (c.k && c.k.mode === 'liga' ? 'grupos' : (c.k || {}).mode) });
@@ -5564,15 +5618,15 @@ ACT.kingUndo = async () => {
 ACT.ligaNext = () => {
   const t = curT(); if (!t || !canEdit() || !ligaOn(t)) return;
   if (!ligaAdvance(t, resolver(t))) { toast('Ainda há jogos nesta rodada.', 'err'); return; }
-  const kp = kingPhase(t); persist(t, 'Rodada ' + kp, true); toast(ligaRd(kp).replace(/^./, x => x.toUpperCase()) + ' gerada pelo ranking!', 'ok'); UI.tab = 'class'; render();
+  const kp = kingPhase(t); persist(t, 'Rodada ' + kp, true); toast(ligaRd(kp).replace(/^./, x => x.toUpperCase()) + ' gerada!', 'ok'); UI.tab = 'class'; render();
   setTimeout(() => { const el = document.querySelector('h3.kph'); if (el) el.scrollIntoView({ block: 'start', behavior: noMotion() ? 'auto' : 'smooth' }); }, 80);
 };
 ACT.ligaRedo = async () => {
   const t = curT(); if (!t || !canEdit() || !ligaOn(t)) return; const kp = kingPhase(t); if (kp < 2) return;
-  if (!(await ask('Refazer a ' + ligaRd(kp) + '?', 'O ranking mudou depois que a ' + ligaRd(kp) + ' foi montada. Os grupos dela serão montados de novo pelo ranking atual (os coringas desta rodada saem).', 'Refazer', true))) return;
+  if (!(await ask('Refazer a ' + ligaRd(kp) + '?', 'Um resultado anterior ou a regra dos grupos mudou depois que a ' + ligaRd(kp) + ' foi montada. Os grupos dela serão montados de novo (os coringas desta rodada saem).', 'Refazer', true))) return;
   backup(t, 'Antes de refazer a rodada', true); const ids = t.matches.filter(m => m.ph === 'Q' && kingKp(t, m.g) === kp).map(m => m.id);
   kingUndo(t); clearLive(t, ids);
-  const ok = ligaAdvance(t, resolver(t)); persist(t, 'Rodada refeita', true); toast(ok ? ligaRd(kp).replace(/^./, x => x.toUpperCase()) + ' refeita com o ranking atual' : 'Rodada desfeita: falta resultado na rodada anterior.', ok ? 'ok' : 'err'); render();
+  const ok = ligaAdvance(t, resolver(t)); persist(t, 'Rodada refeita', true); toast(ok ? ligaRd(kp).replace(/^./, x => x.toUpperCase()) + ' refeita' : 'Rodada desfeita: falta resultado na rodada anterior.', ok ? 'ok' : 'err'); render();
 };
 MODALS.coringa = p => {
   const t = S.ts[p.tid]; const g = t && t.groups.find(x => x.id === p.gid); const vaga = LIGA_VAGAS.indexOf(p.aid) >= 0; const x = t && (vaga ? { id: p.aid } : t.teams.find(y => y.id === p.aid));
@@ -5609,6 +5663,13 @@ ACT.corSave = () => {
 ACT.corDel = () => {
   const x = corTarget(); if (!x) return; corSet(x.g, 'sub', x.p.aid, ''); corSet(x.g, 'fal', x.p.aid, '');
   persist(x.t, 'Coringa removido'); closeModal(); toast('Removido', 'ok'); render();
+};
+ACT.ligaDemoNew = async () => {
+  const old = S.ts[LIGA_DEMO_ID]; if (!old || !canEdit()) return;
+  if (!(await ask('Recomeçar a liga de teste?', 'Ela volta para o começo, com novos resultados sorteados. O que você mudou nela se perde.', 'Recomeçar', true))) return;
+  clearLive(old, old.matches.map(m => m.id));
+  const t = makeLigaDemo(); t.id = LIGA_DEMO_ID; t.rev = old.rev || 0; if (old.eds) t.eds = old.eds.slice();
+  persist(t, 'Liga de teste recomeçada', true); toast('Liga de teste recomeçada', 'ok'); render();
 };
 ACT.ligaDemoOff = () => { LS.set('ligaDemoOff', 1); render(); };
 ACT.ligaDemo = () => {
@@ -5696,7 +5757,7 @@ CH.cfg = async el => {
   else if (path[0] === 'fmt' && v === 'king' && t.cfg.k && t.cfg.k.mode === 'liga') { t.cfg.fmt = 'king'; t.cfg.k = Object.assign({}, t.cfg.k, { mode: 'grupos' }); t.cfg = normCfg(t.cfg); }
   else { let o = t.cfg; for (let i = 0; i < path.length - 1; i++) o = o[path[i]]; o[path[path.length - 1]] = v; t.cfg = normCfg(t.cfg); }
   const nowLiga = fmtKind(t.cfg) === 'liga';
-  if (nowLiga !== wasLiga) { if (t.cfg.tb.preset !== 'custom') t.cfg.tb = { preset: nowLiga ? 'liga' : 'cbv', list: clone(TB_PRESETS[nowLiga ? 'liga' : 'cbv'].list) }; if (nowLiga && normFmt(t.cfg.match).sets === 1) t.cfg.match = normFmt(FMT_PRESETS[0].f); if (nowLiga && t.cfg.k.title === 'rei') t.cfg.k.title = 'neutro'; }
+  if (nowLiga !== wasLiga) { if (t.cfg.tb.preset !== 'custom') t.cfg.tb = { preset: nowLiga ? 'liga' : 'cbv', list: clone(TB_PRESETS[nowLiga ? 'liga' : 'cbv'].list) }; if (nowLiga && normFmt(t.cfg.match).sets === 1) t.cfg.match = normFmt(FMT_PRESETS[0].f); if (nowLiga && t.cfg.k.title === 'rei') t.cfg.k.title = 'neutro'; if (nowLiga) t.cfg.lg.mov = 'sobe'; }
   if (nowLiga && path[0] === 'lg' && path[1] === 'r' && kingPlan(t).games > LIGA_MAXG) { const msg = kingPlan(t).msg; t.cfg = normCfg(JSON.parse(before)); toast(msg, 'err'); render(); return; }
   if (nowLiga && t.cfg.lg.r < kingPhase(t)) { const n = kingPhase(t); t.cfg = normCfg(JSON.parse(before)); toast('Já ' + (n > 1 ? 'foram geradas ' + n + ' rodadas' : 'foi gerada 1 rodada') + '. Escolha pelo menos ' + n + '.', 'err'); render(); return; }
   if (tfLate) { persist(t, 'Final', true); const fk = kingFinalKind(t); toast(fk === 'jogo' ? 'Final em jogo único com os 4 melhores' : fk === 'quarteto' ? 'Quarteto final com os 4 melhores' : 'Sem final: vale a classificação', 'ok'); render(); return; }
